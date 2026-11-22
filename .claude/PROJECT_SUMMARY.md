@@ -1,6 +1,6 @@
 # Project Summary — VietYaku
 ---
-**Last updated:** 2026-11-19 · **Setup baseline:** 2026-11-03
+**Last Updated:** 2026-11-22 · **Setup baseline:** 2026-11-22 · **applied:** 2026-11-22 · **mode:** upgrade
 
 > File này phản ánh **trạng thái hiện tại** của dự án. **Không** dùng làm changelog,
 > recent changes, hay bug-fix log — git history là nguồn lịch sử. Lỗi quan trọng,
@@ -9,7 +9,7 @@
 
 **Cập nhật sau MỌI task đụng tới dự án này:**
 
-- dòng `Last updated` — **luôn**
+- dòng `Last Updated` — **luôn**
 - `Features Implementation Status` (trong §3): đổi ⏳ → 🚧 → ✅ nếu có thay đổi
 - §5 `Known Issues & TODOs`: tick `[x]` mục đã xong, thêm mục mới
 - §2 `File Structure` / §6 `Dependencies & External Resources`: **chỉ khi** có

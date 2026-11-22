@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
+# agent-setup guard: 2026-11-22
+r"""
 guard_check.py - kiem moi RAO CHAN neu trong .claude/IMPORTANT_FIXED_BUGS.md
-con ton tai that trong code.
+con ton tai that trong code, va kiem ratchet test `bug_<N>` (.claude/untested_guards.txt).
 
 VI SAO: file bay co mot CUA RA - bay nao da co rao chan trong code thi van
 xuoi duoc chuyen xuong .claude/archive/. Cua ra do chi an toan neu con dam
@@ -35,7 +36,7 @@ UNTESTED = os.path.join(ROOT, ".claude", "untested_guards.txt")
 # ten.ext tran voi duoi cua file ma nguon (kiem theo basename trong SOURCE_GLOBS).
 PATH_RE = re.compile(r"^[\w.\-\[\]]+(?:/[\w.\-\[\]]+)+\.\w+$")
 NAME_RE = re.compile(r"^[\w\-\[\]]+(?:\.[\w\-]+)*\."
-                     r"(?:js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|dart|java|kt|swift|cs|php|ipynb|cpp|h)$")
+                     r"(?:js|jsx|mjs|cjs|ts|tsx|py|ps1|rb|go|rs|dart|java|kt|swift|cs|php|ipynb|cpp|h)$")
 
 
 def read(path):
@@ -86,8 +87,8 @@ def guard_names(cell):
         file_scope = head if (PATH_RE.match(head) or NAME_RE.match(head)) else None
         if file_scope:
             out.append(("file", file_scope, None))
-        for pat in (r"::(\w+[!?]?)", r"\((\w+[!?]?)\)", r"\.(\w+[!?]?)\s*\(",
-                    r"^(\w+[!?]?)\s*\(", r"\.(\w+[!?]?)$"):
+        for pat in (r"::([\w\-]+[!?]?)", r"\(([\w\-]+[!?]?)\)", r"\.(\w+[!?]?)\s*\(",
+                    r"^([\w\-]+[!?]?)\s*\(", r"\.(\w+[!?]?)$"):
             m = re.search(pat, lit)
             if m:
                 out.append(("sym", m.group(1), file_scope))
@@ -98,10 +99,10 @@ def guard_names(cell):
 def untested_issues(rows, test_blob):
     """Ratchet: moi bay [OK] phai co test mang `bug_<N>`, tru danh sach cu."""
     ok_ids = {str(num) for num, _, level, _ in rows if level == "OK"}
-    tested = {k for k in ok_ids if re.search(r"\bbug_%s(?!\d)" % re.escape(k), test_blob)}
+    tested = {k for k in ok_ids if re.search(r"(?<![A-Za-z0-9])bug_%s(?!\d)" % re.escape(k), test_blob)}
     untested = ok_ids - tested
-    allowed = {ln.split("#")[0].strip() for ln in read(UNTESTED).splitlines()} - {""}
-    key_fn = lambda k: (len(k), k)
+    allowed = {ln.split("#", 1)[0].strip() for ln in read(UNTESTED).splitlines()} - {""}
+    key_fn = lambda k: (int(k) if k.isdigit() else 0, k)
     issues = ["bay #%s [OK] nhung khong co test nao mang `bug_%s`" % (k, k)
               for k in sorted(untested - allowed, key=key_fn)]
     issues += ["untested_guards.txt ghi #%s nhung bay do da co test hoac khong con [OK]: xoa dong do" % k
@@ -163,7 +164,7 @@ def main():
                     )
                 else:
                     scoped = blob
-                if not re.search(r"\b%s(?!\w)" % re.escape(val), scoped):
+                if not re.search(r"(?<![\w\-])%s(?![\w\-])" % re.escape(val), scoped):
                     missing.append((num, name, val))
 
     for num, name, fn in missing:
