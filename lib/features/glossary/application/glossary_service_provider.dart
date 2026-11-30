@@ -1,10 +1,49 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform_features.dart';
 import '../../dictionary/application/dictionaries_provider.dart';
 import '../../dictionary_sync/application/dictionary_sync_controller.dart';
 import '../../settings/settings_provider.dart';
+import '../../translation/domain/translation_engine.dart';
 import '../data/glossary_service.dart';
 import '../data/glossary_term_queue.dart';
+import '../domain/glossary_term.dart';
+import 'user_glossary_service_provider.dart';
+
+/// Kết quả kiểm tra từ đã tồn tại trong Global/User Glossary hay chưa.
+typedef GlossaryEntryStatus = ({GlossaryTerm? global, GlossaryTerm? user});
+
+/// Tăng mỗi khi Glossary (Global hoặc User) thay đổi để panel Nghĩa cập nhật badge.
+final glossaryEntryRevisionProvider = StateProvider<int>((ref) => 0);
+
+/// Trả về trạng thái tồn tại của `(mode, word)` trong Global & User Glossary.
+final glossaryEntryStatusProvider = FutureProvider.autoDispose
+    .family<GlossaryEntryStatus, ({TranslationMode mode, String word})>((
+      ref,
+      arg,
+    ) async {
+      if (!PlatformFeatures.glossarySync) {
+        return (global: null, user: null);
+      }
+      ref.watch(glossaryEntryRevisionProvider);
+      final service = ref.watch(glossaryServiceProvider);
+      final userService = ref.watch(userGlossaryServiceProvider);
+      final key = arg.word.trim();
+      final hasGlobal = service.hasGlossaryFor(arg.mode);
+      final hasUser = userService.hasGlossaryFor(arg.mode);
+      if (key.isEmpty || (!hasGlobal && !hasUser)) {
+        return (global: null, user: null);
+      }
+      final results = await Future.wait([
+        hasGlobal
+            ? service.find(arg.mode, key)
+            : Future<GlossaryTerm?>.value(null),
+        hasUser
+            ? userService.find(arg.mode, key)
+            : Future<GlossaryTerm?>.value(null),
+      ]);
+      return (global: results[0], user: results[1]);
+    });
 
 /// `GlossaryService` dùng cho MỌI chỗ GHI `Global Glossary.json`.
 ///

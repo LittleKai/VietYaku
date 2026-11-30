@@ -104,7 +104,13 @@ class TokenSelectionNotifier extends Notifier<TokenSelection?> {
       if (offset < t.sourceStart || offset >= t.sourceStart + t.source.length) {
         continue;
       }
-      if (offset == t.sourceStart) {
+      // Phần đứng trước offset không có CJK (VD `10` trong `10万`) → không
+      // phải click giữa cụm ghép, tra lại từ 万 sẽ mất `10` → giữ cả token.
+      if (offset == t.sourceStart ||
+          !state.sourceText
+              .substring(t.sourceStart, offset)
+              .runes
+              .any(isCjkCodePoint)) {
         _apply(
           t.sourceStart,
           t.sourceStart + t.source.length,

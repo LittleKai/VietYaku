@@ -21,6 +21,7 @@ LoadedDictionaries _createDicts({
   Map<String, String> names = const {},
   Map<String, String> vietPhrase = const {},
   Map<String, String> lacViet = const {},
+  Map<String, String> aiDict = const {},
 }) {
   PhraseDictionary d(DictType t, Map<String, String> e) => PhraseDictionary(t, e);
   return LoadedDictionaries(
@@ -36,7 +37,7 @@ LoadedDictionaries _createDicts({
     chinesePhienAmEnglish: d(DictType.chinesePhienAmEnglish, const {}),
     jaVi: d(DictType.jaVi, const {}),
     zhVi: d(DictType.zhVi, const {}),
-    aiDict: d(DictType.aiDict, const {}),
+    aiDict: d(DictType.aiDict, aiDict),
     aiEntries: d(DictType.aiEntries, const {}),
     stats: const {},
   );
@@ -167,5 +168,29 @@ void main() {
     final lvSections = result.sections.where((s) => s.label == 'Lạc Việt').toList();
     expect(lvSections.map((s) => s.word).toList(), ['生きてい', '生']);
     expect(lvSections.first.body, 'không muốn sống; không thể sống sót (mà không có)');
+  });
+
+  test('Cụm con đã có AI Dịch vẫn hiện trong danh sách khi tra cụm lớn', () async {
+    final dicts = _createDicts(
+      vietPhrase: const {
+        '中枢魔导器': 'ma đạo khí trung khu',
+        '中枢': 'đầu mối',
+      },
+      aiDict: const {
+        '中枢': '<<AI Dịch>>\n{"meaning":"trung khu / đầu mối"}',
+        '魔导器': '<<AI Dịch>>\n{"meaning":"ma đạo khí"}',
+      },
+    );
+    final container = await setUpContainer(dicts);
+    final lookup = container.read(lookupControllerProvider.notifier);
+
+    lookup.lookup('中枢魔导器');
+
+    final aiSections = container
+        .read(lookupControllerProvider)!
+        .sections
+        .where((s) => s.label == 'AI Dịch')
+        .toList();
+    expect(aiSections.map((s) => s.word).toList(), ['魔导器', '中枢']);
   });
 }

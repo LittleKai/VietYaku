@@ -49,12 +49,12 @@ void main() {
   });
 
   test('đổi thứ tự loại thì section đi theo', () {
-    final from = base.order.indexOf(LookupDictionaryType.phonetic);
+    final from = base.order.indexOf(LookupDictionaryType.mazii);
     final layout = base.reordered(from, 0);
 
     expect(
       _labels(orderMeaningSections(_sections, layout, const [])).first,
-      equals('Phiên Âm English'),
+      equals('Mazii'),
     );
   });
 
@@ -90,5 +90,63 @@ void main() {
 
     expect(out, isNot(contains('AI tách từ')));
     expect(out, contains('AI Dịch'));
+  });
+
+  test('Ưu tiên cụm dài hơn lên trước (VietPhrase 1 chữ phải đứng sau cụm 2+ chữ), mục cả câu vẫn ở cuối', () {
+    const sections = [
+      LookupSection('中枢魔导器', 'VietPhrase', 'ma đạo khí trung khu'),
+      LookupSection('中枢', 'VietPhrase', 'đầu mối'),
+      LookupSection('魔导器', 'VietPhrase', 'ma đạo khí'),
+      LookupSection('中', 'VietPhrase', 'bên trong'),
+      LookupSection('中枢', 'Lạc Việt', 'trung khu'),
+      LookupSection('中枢魔导器', 'AI Dịch', 'thiết bị ma đạo trung tâm'),
+      LookupSection('这个中枢魔导器坏了。', 'AI Dịch (Cả câu)', 'Thiết bị này hỏng rồi.'),
+      LookupSection('中枢', 'AI Dịch', 'đầu mối (AI)'),
+      LookupSection('中', 'Cedict', 'center'),
+      LookupSection('这个中枢魔导器坏了。', 'Phiên Âm English', 'zhè gè...'),
+    ];
+
+    final out = orderMeaningSections(sections, base, const []);
+
+    expect(
+      out.map((s) => '${s.word}:${s.label}').toList(),
+      equals([
+        '中枢魔导器:VietPhrase',
+        '中枢魔导器:AI Dịch',
+        '魔导器:VietPhrase',
+        '中枢:VietPhrase',
+        '中枢:Lạc Việt',
+        '中枢:AI Dịch',
+        '中:VietPhrase',
+        '中:Cedict',
+        '这个中枢魔导器坏了。:AI Dịch (Cả câu)',
+        '这个中枢魔导器坏了。:Phiên Âm English',
+      ]),
+    );
+  });
+
+  test('Mục bị ẩn theo bố cục hoặc popup vẫn bị loại sau khi sắp xếp theo độ dài', () {
+    const sections = [
+      LookupSection('中枢魔导器', 'VietPhrase', 'ma đạo khí trung khu'),
+      LookupSection('中枢魔导器', 'AI Dịch', 'thiết bị ma đạo trung tâm'),
+    ];
+    final hiddenLayout = base.withVisibility(LookupDictionaryType.ai, false);
+
+    expect(
+      orderMeaningSections(
+        sections,
+        hiddenLayout,
+        const [],
+      ).map((s) => s.label),
+      equals(['VietPhrase']),
+    );
+    expect(
+      orderMeaningSections(
+        sections,
+        base,
+        const [LookupDictionaryType.ai],
+      ).map((s) => s.label),
+      equals(['VietPhrase']),
+    );
   });
 }

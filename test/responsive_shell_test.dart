@@ -26,11 +26,10 @@ void main() {
   tearDown(() => PlatformFeatures.debugIsMobileOverride = null);
 
   group('homeDestinations', () {
-    test('desktop có đủ 6 tab, EPUB đứng cuối', () {
+    test('desktop có 5 tab (tạm ẩn Project), EPUB đứng cuối', () {
       PlatformFeatures.debugIsMobileOverride = false;
       expect(homeDestinations().map((d) => d.label), [
         'Dịch',
-        'Project',
         'Tìm kiếm',
         'Giao diện',
         'Cài đặt',
@@ -143,7 +142,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(selectedTab(tester), 4);
+      expect(selectedTab(tester), 3);
 
       await tester.binding.handlePopRoute();
       await tester.pump(const Duration(milliseconds: 50));

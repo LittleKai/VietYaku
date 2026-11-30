@@ -364,6 +364,35 @@ String _capitalizeWords(String text) {
       .join(' ');
 }
 
+/// Nghĩa tại vị trí [rel] trong text hiển thị của token: chế độ đa nghĩa
+/// "[a/b/c]", "[① A ‖ ② B]", "[A ²]" → lấy đúng nghĩa dưới con trỏ; một nghĩa → cả text.
+@visibleForTesting
+String meaningAt(String text, int rel) {
+  if (text.isEmpty) return '';
+  const delimiters = {'/', '‖', '|'};
+  var start = 0;
+  var end = text.length;
+  for (var i = 0; i < text.length; i++) {
+    if (!delimiters.contains(text[i])) continue;
+    if (i < rel) {
+      start = i + 1;
+    } else {
+      end = i;
+      break;
+    }
+  }
+  final piece = text.substring(start, end);
+  return piece
+      // Chỉ bỏ ký hiệu tầng (①, `1. `), KHÔNG bỏ số thật: "100 ngàn" giữ "100".
+      .replaceAll(RegExp(r'^(?:[\[\(\s①-⑳]|\d+\.\s)+'), '')
+      .replaceAll(RegExp(r'\[[A-Za-zÀ-ỹ]+\]\s*'), '')
+      .replaceAll(RegExp(r'\([A-Za-z]+\)\s*'), '')
+      .replaceAll(RegExp(r'[⁰¹²³⁴⁵⁶⁷⁸⁹⁺]+'), '')
+      .replaceAll('[', '')
+      .replaceAll(']', '')
+      .trim();
+}
+
 class _TokenTextViewState extends ConsumerState<TokenTextView> {
   /// Vị trí global của lần nhấn chuột phải gần nhất. Trên Windows,
   /// SelectableText đã có focus thì chuột phải KHÔNG dời caret/selection
@@ -409,33 +438,6 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       case TokenKind.passthrough:
         return TextStyle(color: scheme.onSurfaceVariant);
     }
-  }
-
-  /// Nghĩa tại vị trí [rel] trong text hiển thị của token: chế độ đa nghĩa
-  /// "[a/b/c]", "[① A ‖ ② B]", "[A ²]" → lấy đúng nghĩa dưới con trỏ; một nghĩa → cả text.
-  static String _meaningAt(String text, int rel) {
-    if (text.isEmpty) return '';
-    const delimiters = {'/', '‖', '|'};
-    var start = 0;
-    var end = text.length;
-    for (var i = 0; i < text.length; i++) {
-      if (!delimiters.contains(text[i])) continue;
-      if (i < rel) {
-        start = i + 1;
-      } else {
-        end = i;
-        break;
-      }
-    }
-    var piece = text.substring(start, end);
-    return piece
-        .replaceAll(RegExp(r'^[\[\(\s①-⑳\d\.]+'), '')
-        .replaceAll(RegExp(r'\[[A-Za-zÀ-ỹ]+\]\s*'), '')
-        .replaceAll(RegExp(r'\([A-Za-z]+\)\s*'), '')
-        .replaceAll(RegExp(r'[⁰¹²³⁴⁵⁶⁷⁸⁹⁺]+'), '')
-        .replaceAll('[', '')
-        .replaceAll(']', '')
-        .trim();
   }
 
   static Color _tierAccentColor(int index, ColorScheme scheme) {
@@ -798,7 +800,7 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
               tapOffset < end &&
               token.kind == TokenKind.matched) {
             hitToken = token;
-            meaning = _meaningAt(
+            meaning = meaningAt(
               value.text.substring(start, end),
               tapOffset - start,
             );
@@ -1026,7 +1028,7 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
     for (final (start, end, token) in ranges) {
       if (token.kind != TokenKind.matched) continue;
       if (sel.start >= start && sel.start < end) {
-        return _meaningAt(value.text.substring(start, end), sel.start - start);
+        return meaningAt(value.text.substring(start, end), sel.start - start);
       }
     }
     return '';

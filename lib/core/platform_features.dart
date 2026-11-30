@@ -33,8 +33,9 @@ class PlatformFeatures {
   /// Sửa từ điển (repair pipeline): xuất `*_JP.txt` cạnh file nguồn.
   static bool get dictionaryRepair => !isMobile;
 
-  /// Biên tập project TXT: mở/lưu file và thư mục project cạnh nguồn.
-  static bool get projectEditor => !isMobile;
+  /// Biên tập project TXT: tạm ẩn khỏi thanh điều hướng (giữ mã nguồn để bật
+  /// lại khi cần; trước đây bật trên desktop `!isMobile`).
+  static bool get projectEditor => false;
 
   /// Không có chuột phải / hover → phải mở lối thao tác bằng chạm.
   static bool get touchPrimary => isMobile;

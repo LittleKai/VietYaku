@@ -56,6 +56,7 @@ LoadedDictionaries _dicts({
   Map<String, String> vietPhrase = const {},
   Map<String, String> aiDict = const {},
   Map<String, String> aiEntries = const {},
+  Map<String, String> chinesePhienAm = const {},
 }) {
   PhraseDictionary d(DictType t, Map<String, String> e) => PhraseDictionary(t, e);
   return LoadedDictionaries(
@@ -63,7 +64,7 @@ LoadedDictionaries _dicts({
     names: d(DictType.names, const {}),
     vietPhrase: d(DictType.vietPhrase, vietPhrase),
     lacViet: d(DictType.lacViet, const {}),
-    chinesePhienAm: d(DictType.chinesePhienAm, const {}),
+    chinesePhienAm: d(DictType.chinesePhienAm, chinesePhienAm),
     pronouns: d(DictType.pronouns, const {}),
     babylon: d(DictType.babylon, const {}),
     thieuChuu: d(DictType.thieuChuu, const {}),
@@ -358,5 +359,23 @@ void main() {
       );
     },
   );
-}
 
+  test('click vào 万 trong token 10万 vẫn chọn cả cụm 10万', () async {
+    final (container, _) = await setUpContainer(
+      _dicts(vietPhrase: const {'10万': '100 ngàn', '万': 'vạn'}),
+    );
+    container.read(translationControllerProvider.notifier).translate('約10万円');
+    // Offset 3 = chữ 万 (giữa token 10万): phần đứng trước chỉ là chữ số,
+    // không phải ghép CJK như 少女達 → giữ nguyên cụm, không tra lại từ 万.
+    container.read(tokenSelectionProvider.notifier).selectAtSourceOffset(3);
+    final sel = container.read(tokenSelectionProvider)!;
+    expect(sel.word, '10万');
+    expect((sel.start, sel.end), (1, 4));
+  });
+
+  test('hanVietReadingOf giữ chữ số: 10万 → 10 Vạn (prefill nghĩa VietPhrase)', () {
+    final dicts = _dicts(chinesePhienAm: const {'万': 'vạn'});
+    expect(hanVietReadingOf(dicts, '10万')?.toLowerCase(), '10 vạn');
+    expect(hanVietReadingOf(dicts, '10'), isNull);
+  });
+}

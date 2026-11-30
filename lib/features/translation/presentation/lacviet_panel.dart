@@ -13,6 +13,9 @@ import '../../ai_translation/presentation/ai_lookup_dialog.dart';
 import '../../dictionary/application/dictionaries_provider.dart';
 import '../../dictionary_sync/application/dictionary_sync_controller.dart';
 import '../../dictionary_sync/domain/shared_dictionary_entry.dart';
+import '../../glossary/application/glossary_service_provider.dart';
+import '../../glossary/domain/glossary_term.dart';
+import '../../glossary/presentation/glossary_update_dialog.dart';
 import '../../settings/settings_provider.dart';
 import '../application/lookup_controller.dart';
 import '../application/online_lookup_controller.dart';
@@ -20,6 +23,7 @@ import '../application/token_selection.dart';
 import '../application/translation_controller.dart';
 import '../domain/lookup_dictionary_type.dart';
 import '../domain/meaning_panel_layout.dart';
+import '../domain/translation_engine.dart';
 import 'online_lookup_dialog.dart';
 
 /// Panel "Nghĩa": header (từ + reading + 🔊 + ✏️) + nội dung tra từ điển.
@@ -52,6 +56,14 @@ class LacVietPanel extends ConsumerWidget {
       layout,
       hiddenTypes,
     );
+    final glossaryStatus = result == null
+        ? null
+        : ref
+            .watch(glossaryEntryStatusProvider((mode: mode, word: result.word)))
+            .valueOrNull;
+    final hasGlossary =
+        glossaryStatus != null &&
+        (glossaryStatus.global != null || glossaryStatus.user != null);
     final dicts = ref.watch(dictionariesProvider).valueOrNull;
     final existsInVp = dicts != null &&
         result != null &&
@@ -85,9 +97,24 @@ class LacVietPanel extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          result.matchedKey ?? result.word,
-                          style: theme.textTheme.titleLarge,
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              result.matchedKey ?? result.word,
+                              style: theme.textTheme.titleLarge,
+                            ),
+                            if (hasGlossary)
+                              SelectionContainer.disabled(
+                                child: _GlossaryIndicatorBadge(
+                                  mode: mode,
+                                  globalTerm: glossaryStatus.global,
+                                  userTerm: glossaryStatus.user,
+                                ),
+                              ),
+                          ],
                         ),
                         if (result.reading != null || result.hanViet != null)
                           Text.rich(
@@ -241,30 +268,50 @@ Color meaningLabelColor(String label, ColorScheme scheme) {
   }
 }
 
-/// Lọc + sắp xếp mục theo bố cục người dùng đặt trong Cài đặt.
+/// Lọc + sắp xếp mục theo độ dài cụm từ (dài trước) rồi tới bố cục người dùng
+/// đặt trong Cài đặt.
 ///
-/// Sắp xếp ỔN ĐỊNH theo vị trí của loại từ điển: nhiều mục cùng loại (VD các
-/// nguồn online) giữ nguyên thứ tự `lookup()` sinh ra. Mục có loại lạ (nhãn
-/// chưa map được) luôn hiện, xếp cuối — thà thừa còn hơn nuốt mất nghĩa.
+/// Các mục ngữ cảnh cả câu (`AI Dịch (Cả câu)`, `Phiên Âm English`) xếp sau các
+/// mục từ điển của từ/cụm con. Mục có loại lạ (nhãn chưa map được) luôn hiện
+/// và xếp cuối cùng — thà thừa còn hơn nuốt mất nghĩa.
+///
+/// Sắp xếp ỔN ĐỊNH theo vị trí của loại từ điển: nhiều mục cùng độ dài và cùng
+/// loại (VD các nguồn online) giữ nguyên thứ tự `lookup()` sinh ra.
 List<LookupSection> orderMeaningSections(
   List<LookupSection> sections,
   MeaningPanelLayout layout,
   List<LookupDictionaryType> hiddenByPopup,
 ) {
-  final kept = <(int, int, LookupSection)>[];
+  final kept = <(int, int, int, int, LookupSection)>[];
   for (var i = 0; i < sections.length; i++) {
-    final type = sections[i].dictionaryType;
+    final section = sections[i];
+    final type = section.dictionaryType;
     if (type != null) {
       if (hiddenByPopup.contains(type)) continue;
       if (!layout.isVisible(type)) continue;
     }
-    kept.add((layout.indexOf(type), i, sections[i]));
+    final tier = _sectionTier(section, type);
+    final phraseLen = tier == 0 ? section.word.runes.length : 0;
+    kept.add((tier, -phraseLen, layout.indexOf(type), i, section));
   }
   kept.sort((a, b) {
-    final byType = a.$1.compareTo(b.$1);
-    return byType != 0 ? byType : a.$2.compareTo(b.$2);
+    final byTier = a.$1.compareTo(b.$1);
+    if (byTier != 0) return byTier;
+    final byLen = a.$2.compareTo(b.$2);
+    if (byLen != 0) return byLen;
+    final byType = a.$3.compareTo(b.$3);
+    return byType != 0 ? byType : a.$4.compareTo(b.$4);
   });
-  return [for (final row in kept) row.$3];
+  return [for (final row in kept) row.$5];
+}
+
+int _sectionTier(LookupSection section, LookupDictionaryType? type) {
+  if (type == null) return 2;
+  if (type == LookupDictionaryType.phonetic ||
+      section.label == 'AI Dịch (Cả câu)') {
+    return 1;
+  }
+  return 0;
 }
 
 /// Chỉ mục AI mới có thân Markdown/JSON; các từ điển offline là text thuần nên
@@ -569,6 +616,76 @@ class _AiLookupButton extends ConsumerWidget {
           ? 'Dịch lại bằng AI (${aiSettings.activeService.label})'
           : 'Tra cứu & Phân tích AI (${aiSettings.activeService.label})',
       onPressed: () => showAiLookupDialog(context, ref, word: word),
+    );
+  }
+}
+
+/// Huy hiệu nhỏ cạnh tiêu đề từ khi từ đã tồn tại trong User/Global Glossary.
+class _GlossaryIndicatorBadge extends ConsumerWidget {
+  const _GlossaryIndicatorBadge({
+    required this.mode,
+    required this.globalTerm,
+    required this.userTerm,
+  });
+
+  final TranslationMode mode;
+  final GlossaryTerm? globalTerm;
+  final GlossaryTerm? userTerm;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasUser = userTerm != null;
+    final hasGlobal = globalTerm != null;
+    final color = hasUser
+        ? (isDark ? const Color(0xFF4DB6AC) : const Color(0xFF00897B))
+        : (isDark ? const Color(0xFFCE93D8) : const Color(0xFF6A1B9A));
+
+    final tooltipLines = <String>[
+      if (hasUser) 'User Glossary: ${userTerm!.target}',
+      if (hasGlobal) 'Global Glossary: ${globalTerm!.target}',
+    ];
+    final label = hasUser && !hasGlobal ? 'User Glossary' : 'Glossary';
+    final editTarget = userTerm ?? globalTerm!;
+
+    return Tooltip(
+      message: tooltipLines.join('\n'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => showGlossaryEditDialog(
+            context,
+            ref,
+            term: editTarget,
+            mode: mode,
+            isUserGlossary: hasUser,
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: color.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.menu_book_rounded, size: 13, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

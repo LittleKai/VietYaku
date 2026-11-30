@@ -191,40 +191,14 @@ class LookupController extends Notifier<LookupResult?> {
     // Cedict/Babylon → Thiều Chửu → Trung Việt/(Trung) Nhật Việt → Online → AI tách từ → Phiên Âm.
 
     // 0. VietPhrase (UserDict/Names/VietPhrase) — lên trước Lạc Việt.
-    final seenPhraseWords = <String>{};
-    void addPhraseSection(String w) {
-      if (!seenPhraseWords.add(w)) return;
-      final hit = _phraseValue(dicts, w);
+    _visitWordAndSubPhrases(word, (candidate) {
+      final hit = _phraseValue(dicts, candidate);
       if (hit != null) {
-        sections.add(LookupSection(w, hit.label, _joinMeanings(hit.value)));
+        sections.add(
+          LookupSection(candidate, hit.label, _joinMeanings(hit.value)),
+        );
       }
-    }
-
-    addPhraseSection(word);
-
-    // Cụm VietPhrase nhỏ hơn (độ dài >= 2 rune) nằm trong [word].
-    // Quét theo thứ tự xuất hiện từ trái qua phải, cụm dài ưu tiên trước.
-    final runeOffsets = <int>[];
-    var offset = 0;
-    while (offset < word.length) {
-      runeOffsets.add(offset);
-      offset += runeLengthAt(word, offset);
-    }
-    runeOffsets.add(word.length);
-    final runeCount = runeOffsets.length - 1;
-
-    if (runeCount >= 2) {
-      for (var start = 0; start < runeCount; start++) {
-        var maxEnd = (start == 0) ? runeCount - 1 : runeCount;
-        if (maxEnd > start + 32) maxEnd = start + 32;
-        for (var end = maxEnd; end >= start + 2; end--) {
-          final sub = word.substring(runeOffsets[start], runeOffsets[end]);
-          addPhraseSection(sub);
-        }
-      }
-    }
-
-    if (firstChar != word) addPhraseSection(firstChar);
+    });
 
     // 1. Lạc Việt: nếu [sentence] mở đầu bằng [word], ưu tiên cụm Lạc Việt
     // dài hơn [word] bắt đầu ngay tại vị trí chọn (VD click `生き` trong
@@ -276,11 +250,14 @@ class LookupController extends Notifier<LookupResult?> {
       }
     }
 
-    // 1-bis. AI Dịch đã lưu (AiDict_<mode>.txt) — ngay sau Lạc Việt: chỉ khớp đúng cụm.
-    final ai = dicts.aiDict.entries[word];
-    if (ai != null) {
-      sections.addAll(decodeOnlineSections(word, ai));
-    }
+    // 1-bis. AI Dịch đã lưu (AiDict_<mode>.txt) — duyệt cả cụm chính và cụm con
+    // bên trong để từ con đã có AI (VD `中枢` trong `中枢魔导器`) vẫn hiện.
+    _visitWordAndSubPhrases(word, (candidate) {
+      final ai = dicts.aiDict.entries[candidate];
+      if (ai != null) {
+        sections.addAll(decodeOnlineSections(candidate, ai));
+      }
+    });
 
     // Nếu cả câu/đoạn bao quanh đã từng được AI dịch (và khác với từ đang tra),
     // hiển thị bản dịch cả câu để người dùng tham khảo lại ngữ cảnh câu.
@@ -509,6 +486,41 @@ class LookupController extends Notifier<LookupResult?> {
     );
   }
 
+  /// Duyệt [word], các cụm con >= 2 rune (dài→ngắn, cùng độ dài từ trái→phải),
+  /// rồi ký tự đầu, không trùng lặp — dùng chung cho VietPhrase và AiDict.
+  static void _visitWordAndSubPhrases(
+    String word,
+    void Function(String candidate) visit,
+  ) {
+    final seen = <String>{};
+    void emit(String w) {
+      if (seen.add(w)) visit(w);
+    }
+
+    emit(word);
+
+    final runeOffsets = <int>[];
+    var offset = 0;
+    while (offset < word.length) {
+      runeOffsets.add(offset);
+      offset += runeLengthAt(word, offset);
+    }
+    runeOffsets.add(word.length);
+    final runeCount = runeOffsets.length - 1;
+
+    if (runeCount >= 2) {
+      final maxLen = runeCount - 1 > 32 ? 32 : runeCount - 1;
+      for (var len = maxLen; len >= 2; len--) {
+        for (var start = 0; start + len <= runeCount; start++) {
+          emit(word.substring(runeOffsets[start], runeOffsets[start + len]));
+        }
+      }
+    }
+
+    final firstChar = word.substring(0, runeLengthAt(word, 0));
+    if (firstChar != word) emit(firstChar);
+  }
+
   /// Value cụm trong UserDict > Names > VietPhrase kèm nhãn từ điển.
   static ({String label, String value})? _phraseValue(
     LoadedDictionaries dicts,
@@ -562,10 +574,18 @@ class LookupController extends Notifier<LookupResult?> {
 String? hanVietReadingOf(LoadedDictionaries dicts, String text) {
   final buffer = StringBuffer();
   var hasHit = false;
+  var prevAscii = false;
   var i = 0;
   while (i < text.length) {
     final len = runeLengthAt(text, i);
     final ch = text.substring(i, i + len);
+    // Chữ số/Latin giữ nguyên (`10万` → "10 Vạn"), không thì mất số lượng.
+    final ascii = isAsciiAlphanumeric(text.codeUnitAt(i));
+    if (ascii) {
+      if (!prevAscii && buffer.isNotEmpty) buffer.write(' ');
+      buffer.write(ch);
+    }
+    prevAscii = ascii;
     if (isHanCodePoint(codePointAt(text, i))) {
       if (buffer.isNotEmpty) buffer.write(' ');
       final v = dicts.chinesePhienAm.entries[ch];

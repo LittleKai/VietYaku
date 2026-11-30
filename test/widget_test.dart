@@ -6,7 +6,7 @@ import 'package:vietyaku/app.dart';
 import 'package:vietyaku/features/settings/settings_provider.dart';
 
 void main() {
-  testWidgets('HomeShell shows translation, project, search, EPUB and settings', (
+  testWidgets('HomeShell shows translation, search, appearance, settings and EPUB', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -20,9 +20,9 @@ void main() {
     );
     await tester.pump();
 
-    // "Sửa từ điển" đã chuyển vào tab Cài đặt (không còn là destination riêng).
+    // "Sửa từ điển" nằm trong tab Cài đặt; tab "Project" đang tạm ẩn.
     expect(find.text('Dịch'), findsWidgets);
-    expect(find.text('Project'), findsOneWidget);
+    expect(find.text('Project'), findsNothing);
     expect(find.text('Tìm kiếm'), findsOneWidget);
     expect(find.text('EPUB'), findsOneWidget);
     expect(find.text('Cài đặt'), findsOneWidget);
@@ -32,7 +32,6 @@ void main() {
         .toList();
     expect(labels, [
       'Dịch',
-      'Project',
       'Tìm kiếm',
       'Giao diện',
       'Cài đặt',

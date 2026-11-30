@@ -149,6 +149,9 @@ Future<GlossaryTerm?> showGlossaryUpdateDialog(
       );
     }
     onSaved?.call(newTerm, isUserGlossary: true);
+    try {
+      ref.read(glossaryEntryRevisionProvider.notifier).state++;
+    } catch (_) {}
     return newTerm;
   }
 
@@ -408,6 +411,10 @@ Future<GlossaryTerm?> showGlossaryEditDialog(
   }
   if (!isUserGlossary) {
     notifyGlossaryChanged(ref, activeMode);
+  } else {
+    try {
+      ref.read(glossaryEntryRevisionProvider.notifier).state++;
+    } catch (_) {}
   }
   if (context.mounted) {
     _showMessage(

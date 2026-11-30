@@ -60,6 +60,12 @@ Future<void> _longPressAtStart(WidgetTester tester) async {
 }
 
 void main() {
+  test('meaningAt giữ số thật, chỉ bỏ ký hiệu tầng', () {
+    expect(meaningAt('100 ngàn', 5), '100 ngàn');
+    expect(meaningAt('[① vạn ‖ ② mười ngàn]', 15), 'mười ngàn');
+    expect(meaningAt('[hành/đi]', 7), 'đi');
+  });
+
   tearDown(() => PlatformFeatures.debugIsMobileOverride = null);
 
   testWidgets(

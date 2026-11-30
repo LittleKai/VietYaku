@@ -15,6 +15,7 @@ import 'features/dictionary_search/presentation/dictionary_search_screen.dart';
 import 'features/dictionary_sync/application/dictionary_sync_controller.dart';
 import 'features/dictionary_sync/presentation/sync_reminder_dialog.dart';
 import 'features/epub_converter/presentation/epub_converter_screen.dart';
+import 'features/glossary/application/glossary_service_provider.dart';
 import 'features/glossary/application/glossary_sync_controller.dart';
 import 'features/glossary/data/glossary_service.dart';
 import 'features/glossary/data/user_glossary_service.dart';
@@ -113,6 +114,7 @@ class _GlossarySyncWindowAppState extends ConsumerState<GlossarySyncWindowApp> {
     } catch (_) {}
     GlossaryService.clearCache();
     UserGlossaryService.clearCache();
+    ref.read(glossaryEntryRevisionProvider.notifier).state++;
     final type = payload['type'];
     final vietPhraseChanged =
         type == 'vietPhraseChanged' || payload['vietPhraseChanged'] == true;
@@ -207,6 +209,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (!mounted || method != 'glossaryWindowChanged') return;
     GlossaryService.clearCache();
     UserGlossaryService.clearCache();
+    ref.read(glossaryEntryRevisionProvider.notifier).state++;
     final vietPhraseChanged = payload['vietPhraseChanged'] == true;
     if (vietPhraseChanged) {
       invalidateVietPhraseSyncIndex();

@@ -554,6 +554,7 @@ Future<void> refreshGlossarySyncData(WidgetRef ref) async {
 /// biết dữ liệu Glossary đã thay đổi từ hộp thoại bên ngoài.
 void notifyGlossaryChanged(WidgetRef ref, TranslationMode mode) {
   try {
+    ref.read(glossaryEntryRevisionProvider.notifier).state++;
     ref.invalidate(
       glossarySyncRowsProvider(GlossarySyncDirection.glossaryToVietPhrase),
     );

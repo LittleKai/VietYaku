@@ -1,6 +1,6 @@
 # Project Summary — VietYaku
 ---
-**Last Updated:** 2026-11-22 · **Setup baseline:** 2026-11-22 · **applied:** 2026-11-22 · **mode:** upgrade
+**Last Updated:** 2026-11-30 · **Setup baseline:** 2026-11-22 · **applied:** 2026-11-22 · **mode:** upgrade
 
 > File này phản ánh **trạng thái hiện tại** của dự án. **Không** dùng làm changelog,
 > recent changes, hay bug-fix log — git history là nguồn lịch sử. Lỗi quan trọng,
@@ -204,7 +204,7 @@ Menu bar trên cùng (chọn Nhật/Trung + Dán & Dịch). Trái (flex 2): tabs
 | Tab Hán Việt toàn văn | ✅ Done | han_viet_pane, translation_controller | Tính cùng lượt dịch |
 | Thuật toán dịch + Ưu tiên Name | ✅ Done | translation_engine, settings_provider, settings_screen | Trái→phải, Cụm dài, Cụm dài ≥4; Prioritize Names |
 | Quy tắc hậu xử lý regex + Luật Nhân + rule tester | ✅ Done | translation_rule, translation_rule_repository, translation_rule_tester_dialog | Regex atomic mode, Luật Nhân hơn 200 rule QT_Jap |
-| Project TXT + exact Translation Memory | ✅ Done | features/project/*, app.dart | Tách câu, chỉnh bản dịch, gợi ý TM exact và xuất target atomic theo project |
+| Project TXT + exact Translation Memory | ⏸️ Tạm ẩn | features/project/*, app.dart, platform_features.dart | Đã hoàn tất tách câu/TM exact, hiện tạm ẩn tab Project (`projectEditor => false`) |
 | Japanese deinflection prototype | ✅ Done | jp_deinflector, translation_engine | Candidate table-driven cho た/ない/て/bị động/sai khiến; chỉ bật qua engine option |
 | Curated Chinese grammar rules | ✅ Done | data/cn/LuatNhan.txt, translation_rule_test.dart | Thêm fixture nhỏ cho 的/把/被/了/着, giữ giới hạn key từ điển |
 | Chọn kiểu caret + tô nổi đỏ đồng bộ 3 pane | ✅ Done | token_selection, source_pane, token_text_view | Nháy chuột chọn cụm, highlight 2 chiều; active từ ở ô VietPhrase / Hán Việt thì ô Nguồn tự cuộn tới cụm khi cụm đang ngoài khung nhìn |
