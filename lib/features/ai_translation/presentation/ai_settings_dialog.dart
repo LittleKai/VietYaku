@@ -354,8 +354,8 @@ class _AiSettingsContentState extends ConsumerState<_AiSettingsContent> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
+                      '• 假流式-agy-gemini-4-hydrogen-low: Model mặc định.\n'
                       '• gemini-3-flash-preview: Tiết kiệm token, sạch và nhanh.\n'
-                      '• agy-gemini-3.8-flash-medium: Khuyến nghị dịch văn học/tiểu thuyết chất lượng cao.\n'
                       '• agy-*: Tiêu chuẩn, chia theo bậc effort (low / medium / high).',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,

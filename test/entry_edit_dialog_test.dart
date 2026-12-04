@@ -3106,6 +3106,119 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
     },
   );
+
+  // Bug #34: Sau khi nhấn "Thêm vào Glossary" thành công, nút không được hiện lại
+  // dù _refreshGlossaryTermsAfterDirectUpdate đọc đĩa và trả về null (filesystem
+  // race giữa ghi và đọc lại ngay lập tức). Trước fix, setState overwrite
+  // _glossaryTerm = null → nút "Thêm vào Glossary" tái xuất hiện → user phải bấm lần 2.
+  testWidgets(
+    'Nút "Thêm vào Glossary" không hiện lại sau khi lưu thành công dù đọc đĩa trả về null (bug_34)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({'glossary.dir': tempDir.path});
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('glossary.dir', tempDir.path);
+
+      // 空 chưa có trong glossary mẫu (chỉ có 菜畑小鳥).
+      final mockData = _createMock(vietPhraseEntries: {'空': 'Không khí'});
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          dictionariesProvider.overrideWith(
+            () => MockDictionariesNotifier(mockData),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(currentModeProvider.notifier).state =
+          TranslationMode.japanese;
+      await container.read(dictionariesProvider.future);
+      await container
+          .read(settingsProvider.notifier)
+          .setGlossaryDir(tempDir.path);
+
+      await tester.runAsync(() async {
+        await GlossaryService(tempDir.path).readAll(TranslationMode.japanese);
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  return ElevatedButton(
+                    onPressed: () => showSharedEntryEditDialog(
+                      context,
+                      WidgetRefContext(context, container),
+                      word: '空',
+                      kind: SharedDictionaryKind.vietPhrase,
+                    ),
+                    child: const Text('Open Dialog'),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Dialog'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('CHƯA CÓ TRONG GLOSSARY'), findsOneWidget);
+      expect(find.text('Thêm vào Glossary JP'), findsOneWidget);
+
+      // Bấm "Thêm vào Glossary JP" → mở dialog xác nhận.
+      await tester.tap(find.text('Thêm vào Glossary JP'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cập nhật Global Glossary JP'), findsOneWidget);
+
+      // Xác nhận lưu.
+      await tester.tap(find.text('Thêm vào glossary'));
+      await tester.pumpAndSettle();
+
+      // Đợi _updateGlossaryTermDirectly cập nhật state ngay lập tức (direct, 0ms).
+      // Tại đây, _glossaryTerm đã được set từ updateGlossaryTerm callback.
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        if (find.text('ĐÃ CÓ TRONG GLOSSARY').evaluate().isNotEmpty) break;
+      }
+
+      // Nút phải biến mất ngay sau save — không được hiện lại.
+      expect(find.text('ĐÃ CÓ TRONG GLOSSARY'), findsOneWidget);
+      expect(find.text('Thêm vào Glossary JP'), findsNothing);
+
+      // Tiếp tục pump để _refreshGlossaryTermsAfterDirectUpdate hoàn tất.
+      // Kể cả nếu đọc đĩa trả về null (tình huống filesystem race), nút
+      // "Thêm vào Glossary JP" KHÔNG được hiện lại (bug #34).
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Thêm vào Glossary JP'),
+        findsNothing,
+        reason: 'Bug #34: nút không được tái xuất hiện sau khi _refreshGlossaryTermsAfterDirectUpdate chạy xong',
+      );
+
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
 }
 
 class WidgetRefContext implements WidgetRef {

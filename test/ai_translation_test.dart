@@ -26,14 +26,25 @@ void main() {
   group('AiServiceType & Models', () {
     test('Gemini CLI models match exactly', () {
       final models = AiServiceType.geminiCli.availableModels;
+      expect(
+        AiServiceType.geminiCli.defaultModel,
+        equals('假流式-agy-gemini-4-hydrogen-low'),
+      );
+      expect(
+        AiSettings.defaults().activeConfig.selectedModel,
+        equals('假流式-agy-gemini-4-hydrogen-low'),
+      );
+      expect(models, contains('假流式-agy-gemini-4-hydrogen-low'));
       expect(models, contains('gemini-3-flash-preview'));
-      expect(models, contains('agy-gemini-3.8-flash-low'));
-      expect(models, contains('假流式-agy-gemini-3.8-flash-low'));
-      expect(models, contains('agy-gemini-3.8-flash-medium'));
-      expect(models, contains('agy-gemini-3.8-flash-high'));
       expect(models, contains('agy-gemini-3.1-pro-high'));
       expect(models, contains('假流式-agy-gemini-3.1-pro-high'));
       expect(models, contains('gemini-3.1-pro-preview'));
+      expect(models, isNot(contains('agy-gemini-3.8-flash-low')));
+      expect(models, isNot(contains('假流式-agy-gemini-3.8-flash-low')));
+      expect(models, isNot(contains('agy-gemini-3.8-flash-medium')));
+      expect(models, isNot(contains('假流式-agy-gemini-3.8-flash-medium')));
+      expect(models, isNot(contains('agy-gemini-3.8-flash-high')));
+      expect(models, isNot(contains('假流式-agy-gemini-3.8-flash-high')));
       expect(models, isNot(contains('gemini-3.5-flash')));
       expect(models, isNot(contains('假流式-gemini-3.5-flash')));
       expect(models, isNot(contains('agy-gemini-3.1-pro-low')));
@@ -41,7 +52,7 @@ void main() {
       expect(models, isNot(contains('agy-gemini-3.7-flash-low')));
       expect(models, isNot(contains('agy-gemini-3.7-flash')));
       expect(models, isNot(contains('agy-gemini-3.6-flash-low')));
-      expect(models.length, equals(12));
+      expect(models.length, equals(7));
     });
 
     test('Gemini API models are accurate', () {

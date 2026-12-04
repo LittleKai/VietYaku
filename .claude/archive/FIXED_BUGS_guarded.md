@@ -205,3 +205,14 @@
 - **Sửa:** Tách cửa sổ Đồng bộ Glossary sang tiến trình OS riêng (`CreateProcessW` chạy cùng `vietyaku.exe --glossary-sync <mode> --parent-hwnd <hwnd>`) để mỗi Flutter engine có ANGLE/D3D11 display hoàn toàn độc lập; đồng bộ hai chiều giữa hai cửa sổ qua `WM_COPYDATA` với `StandardMessageCodec` (xác thực `sender_pid` / `parent_hwnd`).
 - **Do Not Repeat:** Không bao giờ tạo `FlutterViewController` / `FlutterEngine` thứ hai trong cùng tiến trình Windows; cửa sổ tách rời phải chạy tiến trình riêng và giao tiếp qua IPC.
 - **Related Files:** `windows/runner/main.cpp`, `windows/runner/flutter_window.h`, `windows/runner/flutter_window.cpp`, `test/windows_runner_test.dart`
+
+### 2026-11-30 - Nhấn "Thêm vào Glossary" đôi khi không nhận lần đầu, phải bấm lần 2 (bug_34)
+
+*Đã có rào chắn: `entry_edit_dialog.dart::_refreshGlossaryTermsAfterDirectUpdate` + `entry_edit_dialog.dart::openUpdateDialog` + `entry_edit_dialog_test.dart::bug_34`. Giữ lại đây để biết vì sao hàm đó tồn tại — không làm theo hướng dẫn thủ công bên dưới nữa.*
+
+- **Triệu chứng:** Sau khi nhấn "Thêm vào Glossary JP/CN", đôi khi không có phản hồi — dialog xác nhận không mở. Người dùng phải bấm lần 2.
+- **Nguyên nhân:**
+  1. `_refreshGlossaryTermsAfterDirectUpdate` đọc lại đĩa với `forceReload: true` ngay sau khi `_updateGlossaryTermDirectly` đã cập nhật `_glossaryTerm` về non-null. Nếu filesystem race khiến cả `globalTerm` lẫn `userTerm` đọc về null (Windows NTFS mtime 1s, file chưa được flush), `setState` ghi đè `_glossaryTerm = null` → nút "Thêm vào Glossary" tái xuất hiện.
+  2. Khi `_checkGlossaryIfNeeded` hoàn tất bất đồng bộ trong lúc người dùng đang bấm nút, `ValueListenableBuilder` tái build `_GlossaryStatusCard` tạo closure `onAddToGlossary` mới — gesture recognizer cũ bị huỷ, tap đầu bị mất.
+- **Sửa:** (1) Trong `_refreshGlossaryTermsAfterDirectUpdate`, nếu đọc đĩa trả null cho cả hai, giữ nguyên `_glossaryTerm` hiện tại thay vì ghi đè bằng null. (2) Thêm `openingGlossaryDialog` bool guard trong closure `openUpdateDialog` để chống re-entrant.
+- **Related Files:** `lib/shared/widgets/entry_edit_dialog.dart`, `test/entry_edit_dialog_test.dart`

@@ -732,20 +732,31 @@ Future<void> showSharedEntryEditDialog(
   required _EntryFieldControllers holder,
   required TranslationMode mode,
 }) {
+  // Bug #34 fix: guard against re-entrant opens (widget rebuild mid-tap can
+  // cause the button to be re-created, losing the first gesture and requiring
+  // a second tap to actually open the dialog).
+  var openingGlossaryDialog = false;
+
   Future<void> openUpdateDialog(BuildContext fieldContext) async {
-    final meaning = holder.meaningText.trim();
-    final source = holder.keyText.trim();
-    bool? savedToUser;
-    final updatedTerm = await showGlossaryUpdateDialog(
-      fieldContext,
-      ref,
-      source: source,
-      meaning: meaning,
-      mode: mode,
-      onSaved: (_, {required isUserGlossary}) => savedToUser = isUserGlossary,
-    );
-    if (updatedTerm != null) {
-      holder.updateGlossaryTerm?.call(updatedTerm, isUserGlossary: savedToUser);
+    if (openingGlossaryDialog) return;
+    openingGlossaryDialog = true;
+    try {
+      final meaning = holder.meaningText.trim();
+      final source = holder.keyText.trim();
+      bool? savedToUser;
+      final updatedTerm = await showGlossaryUpdateDialog(
+        fieldContext,
+        ref,
+        source: source,
+        meaning: meaning,
+        mode: mode,
+        onSaved: (_, {required isUserGlossary}) => savedToUser = isUserGlossary,
+      );
+      if (updatedTerm != null) {
+        holder.updateGlossaryTerm?.call(updatedTerm, isUserGlossary: savedToUser);
+      }
+    } finally {
+      openingGlossaryDialog = false;
     }
   }
 
@@ -1314,10 +1325,16 @@ class _EntryFieldsState extends State<_EntryFields> {
         userService.find(widget.mode, key, forceReload: true),
       ]);
       if (!mounted || seq != _glossaryCheckSeq || _keyController.text.trim() != key) return;
+      final globalTerm = results[0];
+      final userTerm = results[1];
+      // Bug #34 fix: if the disk read returns null for both (filesystem race after
+      // write), keep the existing _glossaryTerm so the "Thêm vào Glossary" button
+      // doesn't reappear immediately after a successful save.
+      final refreshed = userTerm ?? globalTerm ?? _glossaryTerm;
       setState(() {
-        _globalGlossaryTerm = results[0];
-        _userGlossaryTerm = results[1];
-        _glossaryTerm = _userGlossaryTerm ?? _globalGlossaryTerm;
+        _globalGlossaryTerm = globalTerm ?? _globalGlossaryTerm;
+        _userGlossaryTerm = userTerm ?? _userGlossaryTerm;
+        _glossaryTerm = refreshed;
       });
       widget.holder.glossaryTermNotifier.value = _glossaryTerm;
     } catch (_) {}

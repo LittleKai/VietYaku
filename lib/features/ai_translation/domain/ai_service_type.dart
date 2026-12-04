@@ -11,7 +11,7 @@ enum AiServiceType {
 
   /// Model mặc định cho từng dịch vụ
   String get defaultModel => switch (this) {
-    AiServiceType.geminiCli => 'gemini-3-flash-preview',
+    AiServiceType.geminiCli => '假流式-agy-gemini-4-hydrogen-low',
     AiServiceType.geminiApi => 'gemini-3-flash-preview',
     AiServiceType.chatGptApi => 'gpt-4o-mini',
     AiServiceType.claudeApi => 'claude-3-5-haiku-20241022',
@@ -21,13 +21,8 @@ enum AiServiceType {
   /// Danh sách các model chính xác của từng nhà cung cấp
   List<String> get availableModels => switch (this) {
     AiServiceType.geminiCli => const [
-      // Gemini 3.8 Flash
-      'agy-gemini-3.8-flash-low',
-      '假流式-agy-gemini-3.8-flash-low',
-      'agy-gemini-3.8-flash-medium',
-      '假流式-agy-gemini-3.8-flash-medium',
-      'agy-gemini-3.8-flash-high',
-      '假流式-agy-gemini-3.8-flash-high',
+      // Gemini 4 Hydrogen
+      '假流式-agy-gemini-4-hydrogen-low',
       // Gemini 3.1 Pro & Preview
       'agy-gemini-3.1-pro-high',
       '假流式-agy-gemini-3.1-pro-high',

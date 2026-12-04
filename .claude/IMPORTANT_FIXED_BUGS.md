@@ -106,6 +106,7 @@ lặp lại là một luật: sửa câu cũ, không nối `CẬP NHẬT: thực
 | 31 | Lưu target Glossary ghi đè nghĩa nháp/tầng nghĩa của dialog VietPhrase hoặc UserDict (và ngược lại khi bấm Lưu từ ngay sau đó) | ✅ `entry_edit_dialog.dart::_updateGlossaryTermDirectly` + `entry_edit_dialog.dart::glossarySavedAtMeaning` + `entry_edit_dialog_test.dart::bug_31` | `archive/FIXED_BUGS_guarded.md` |
 | 32 | Scale theme trước khi có geometry ⇒ debug crash, release chỉ đổi bodySmall | ✅ `app_theme.dart::_build` + `app_theme_test.dart::bug_32` | `archive/FIXED_BUGS_guarded.md` |
 | 33 | Mở cửa sổ Đồng bộ Glossary bằng `FlutterViewController` thứ 2 trong cùng process ⇒ crash `0xC0000005` trong ANGLE D3D11 (cả Impeller lẫn Skia) | ✅ `flutter_window.cpp::OpenOrActivateGlossarySyncWindow` + `flutter_window.cpp::HandleCopyData` + `windows_runner_test.dart::bug_33` | `archive/FIXED_BUGS_guarded.md` |
+| 34 | Nhấn "Thêm vào Glossary" đôi khi không nhận lần đầu, phải bấm lần 2 | ✅ `entry_edit_dialog.dart::_refreshGlossaryTermsAfterDirectUpdate` + `entry_edit_dialog.dart::openUpdateDialog` + `entry_edit_dialog_test.dart::bug_34` | `archive/FIXED_BUGS_guarded.md` |
 
 > Cột 1 phải là **số**, cột 3 phải bắt đầu bằng ✅/🔶/❌ và bọc tên hàm trong dấu
 > backtick — `guard_check.py` parse đúng định dạng này.
@@ -213,4 +214,15 @@ lặp lại là một luật: sửa câu cũ, không nối `CẬP NHẬT: thực
 - **Fix:** `AppPaths.cacheFileFor` băm FNV-1a 64-bit đường dẫn thư mục cha đã chuẩn hoá (`p.normalize(p.dirname(sourcePath)).toLowerCase()`) lấy 8 ký tự hex đưa vào tên file cache (`$name.$dirHash$suffix.vydc`).
 - **Do Not Repeat:** Mọi khoá cache dẫn xuất từ đường dẫn file phải phân biệt được cả thư mục cha (hoặc đường dẫn tuyệt đối đã chuẩn hoá), không bao giờ chỉ lấy basename khi hệ thống có nhiều tầng thư mục chứa file trùng tên.
 - **Related Files:** `lib/core/app_paths.dart`, `test/binary_cache_test.dart`
+
+### 2026-11-30 - Nhấn "Thêm vào Glossary" đôi khi không nhận lần đầu, phải bấm lần 2 (bug #34)
+- **Symptom:** Sau khi nhấn "Thêm vào Glossary JP/CN" trong dialog sửa entry VietPhrase, lần đầu tưởng như không có phản hồi — dialog xác nhận không mở. Người dùng bấm lần 2 thì mới hoạt động bình thường.
+- **Root Cause:** Hai nguyên nhân phối hợp:
+  1. **Filesystem race trong `_refreshGlossaryTermsAfterDirectUpdate`:** Sau khi `_updateGlossaryTermDirectly` đã cập nhật `_glossaryTerm = term` (đúng, đồng bộ 0ms), nó ngay lập tức gọi `_refreshGlossaryTermsAfterDirectUpdate()` để đọc lại đĩa với `forceReload: true`. Nếu đọc đĩa trả về `null` cả hai file (filesystem race giữa ghi và đọc, đặc biệt trên Windows/NTFS), `setState` ghi đè `_glossaryTerm = null` — làm nút "Thêm vào Glossary" tái xuất hiện. Người dùng thấy nút, bấm, nhưng bấm lần đó dialog không làm gì vì `openUpdateDialog` đang chờ `_refreshGlossaryTermsAfterDirectUpdate` hoàn tất.
+  2. **Re-entrancy (mất gesture):** Khi `_checkGlossaryIfNeeded` hoàn tất bất đồng bộ và gọi `setState` ngay trong lúc người dùng đang bấm nút, `ValueListenableBuilder` tái build `_GlossaryStatusCard` tạo closure `onAddToGlossary` mới — gesture recognizer cũ bị huỷ, tap đầu bị mất.
+- **Fix:**
+  1. `_refreshGlossaryTermsAfterDirectUpdate`: nếu đọc đĩa trả `null` cho cả global và user, giữ nguyên `_glossaryTerm` hiện tại thay vì ghi đè bằng null (`refreshed = userTerm ?? globalTerm ?? _glossaryTerm`; `_globalGlossaryTerm = globalTerm ?? _globalGlossaryTerm`; `_userGlossaryTerm = userTerm ?? _userGlossaryTerm`).
+  2. `openUpdateDialog`: thêm guard `openingGlossaryDialog` (bool closure) — nếu dialog đang mở thì return ngay, tránh double-open và mất gesture race.
+- **Do Not Repeat:** Sau một thao tác ghi đĩa thành công trả về term thực, không bao giờ được overwrite state hợp lệ bằng null từ một lần đọc lại đĩa đến trễ hoặc gặp race. `_refreshGlossaryTermsAfterDirectUpdate` chỉ nên nâng (upsert) state, không hạ (không xoá term đã biết là tồn tại). Các async callback mở dialog phải có guard chống re-entrant.
+- **Related Files:** `lib/shared/widgets/entry_edit_dialog.dart`, `test/entry_edit_dialog_test.dart`
 
