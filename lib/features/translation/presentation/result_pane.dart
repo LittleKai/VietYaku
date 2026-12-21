@@ -231,6 +231,30 @@ class _ResultPaneState extends ConsumerState<ResultPane>
                   tabs: [for (final tab in activeTabs) Tab(text: tab.label)],
                 ),
               ),
+              if (activeTab == _ResultTabType.singleMeaning ||
+                  activeTab == _ResultTabType.multiMeaning)
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 18),
+                  tooltip: 'Copy toàn bộ VietPhrase',
+                  onPressed: !state.hasResult
+                      ? null
+                      : () {
+                          final text = TokenTextView.plainText(
+                            state.tokens,
+                            textOf,
+                            keepSpecialQuotes: ref
+                                .read(settingsProvider)
+                                .keepSpecialQuotes,
+                          );
+                          writeAppClipboard(ref, text);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Đã copy toàn bộ VietPhrase'),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                ),
               IconButton(
                 icon: const Icon(Icons.g_translate, size: 20),
                 tooltip: 'Dịch cả đoạn bằng Google Translate (tab mới)',

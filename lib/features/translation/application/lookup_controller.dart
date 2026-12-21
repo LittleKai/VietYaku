@@ -9,10 +9,13 @@ import '../data/jisho_api.dart';
 import '../data/mazii_api.dart';
 import '../data/weblio_api.dart';
 import '../data/youdao_api.dart';
+import '../domain/jp_input_normalizer.dart';
 import '../domain/lookup_dictionary_type.dart';
 import '../domain/reading_extractor.dart';
+import '../domain/token.dart';
 import '../domain/trad2simp_table.dart';
 import '../domain/translation_engine.dart';
+import '../domain/translation_rule.dart';
 import '../domain/vietphrase_value.dart';
 import 'trad2simp_provider.dart';
 import 'translation_controller.dart';
@@ -604,6 +607,66 @@ String? hanVietReadingOf(LoadedDictionaries dicts, String text) {
 /// Viết hoa chữ cái đầu (âm Hán Việt hiển thị kiểu tên riêng).
 String _capitalizeFirst(String s) =>
     s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+final _asciiRunPattern = RegExp(r'[A-Za-z0-9]+');
+
+/// Ghép nghĩa VietPhrase gợi ý cho [text] khi chưa có mục riêng: dịch từng cụm
+/// con bằng engine hiện tại (UserDict > Names > VietPhrase > AiEntries,
+/// fallback âm Hán Việt), mỗi cụm lấy biến thể đầu tiên (bỏ nhãn từ loại/tầng
+/// nghĩa). Giữ nguyên hoa/thường của từ điển; riêng fallback Hán Việt đưa về
+/// chữ thường. Giữ chuỗi chữ/số ASCII khi có ít nhất 1 token dịch được; bỏ qua
+/// ký tự chưa dịch được. Trả `null` nếu không dịch được token nào.
+String? composeVietPhraseMeaning(
+  LoadedDictionaries dicts,
+  String text, {
+  TranslationMode mode = TranslationMode.japanese,
+  TranslationAlgorithm algorithm = TranslationAlgorithm.leftToRight,
+  bool prioritizeNames = false,
+  PersonRuleScope personRuleScope = PersonRuleScope.off,
+  bool normalizeHalfwidthKana = true,
+}) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  final lookupText =
+      mode == TranslationMode.japanese && normalizeHalfwidthKana
+      ? normalizeJapaneseInput(trimmed).text
+      : trimmed;
+  final engine = dicts.engineWith(
+    algorithm: algorithm,
+    prioritizeNames: prioritizeNames,
+    personRuleScope: personRuleScope,
+  );
+  final tokens = engine.translate(lookupText, mode: mode);
+  final parts = <String>[];
+  var hasHit = false;
+  for (final token in tokens) {
+    switch (token.kind) {
+      case TokenKind.matched:
+        final raw = token.rawValue;
+        if (raw == null) continue;
+        final primary = firstVietPhraseMeaning(raw).trim();
+        if (primary.isNotEmpty) {
+          parts.add(primary);
+          hasHit = true;
+        }
+      case TokenKind.hanViet:
+        final raw = token.rawValue;
+        if (raw == null) continue;
+        final primary = firstVietPhraseMeaning(raw).trim().toLowerCase();
+        if (primary.isNotEmpty) {
+          parts.add(primary);
+          hasHit = true;
+        }
+      case TokenKind.passthrough:
+        for (final match in _asciiRunPattern.allMatches(token.source)) {
+          parts.add(match.group(0)!);
+        }
+      case TokenKind.unmatched:
+        break;
+    }
+  }
+  return hasHit ? parts.join(' ') : null;
+}
 
 final _maziiReadingPattern = RegExp(r'「([^」]+)」');
 final _kanaOnlyPattern = RegExp(r'^[぀-ヿ\s]+$');

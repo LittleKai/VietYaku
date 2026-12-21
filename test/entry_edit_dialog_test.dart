@@ -3219,6 +3219,224 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
     },
   );
+
+  testWidgets(
+    'Dialog VietPhrase: cụm chưa có tự ghép nghĩa từ VietPhrase sẵn có và lấy biến thể đầu tiên',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'dictionarySync.admin.username': 'admin',
+        'dictionarySync.admin.token': '<JWT>',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final mockData = _createMock(
+        vietPhraseEntries: const {
+          'カツヤ': '(n)/Katsuya/Thắng Dã',
+          '様': 'dạng/ngài',
+        },
+        chinesePhienAmEntries: const {'様': 'dạng', '殿': 'điện'},
+      );
+      final mockSyncController = MockDictionarySyncController();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          dictionariesProvider.overrideWith(
+            () => MockDictionariesNotifier(mockData),
+          ),
+          dictionarySyncProvider.overrideWith(() => mockSyncController),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(currentModeProvider.notifier).state =
+          TranslationMode.japanese;
+      await container.read(dictionariesProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showSharedEntryEditDialog(
+                    context,
+                    WidgetRefContext(context, container),
+                    word: 'カツヤ様',
+                    kind: SharedDictionaryKind.vietPhrase,
+                  ),
+                  child: const Text('Open Dialog'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Dialog'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Thêm vào VietPhrase'), findsOneWidget);
+      String meaningText() => tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Nghĩa'))
+          .controller!
+          .text;
+      expect(meaningText(), 'Katsuya dạng');
+
+      // Đổi Từ nguồn sang mục đã có sẵn trong VietPhrase → nạp đủ các biến thể
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Từ nguồn'),
+        'カツヤ',
+      );
+      await tester.pumpAndSettle();
+      expect(meaningText(), 'Katsuya/Thắng Dã');
+
+      // Đổi Từ nguồn sang cụm khác chưa có → tự ghép lại theo key mới
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Từ nguồn'),
+        'カツヤ殿',
+      );
+      await tester.pumpAndSettle();
+      expect(meaningText(), 'Katsuya điện');
+
+      // Đổi lại về カツヤ様 rồi bấm Thêm từ để xác nhận giá trị lưu
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Từ nguồn'),
+        'カツヤ様',
+      );
+      await tester.pumpAndSettle();
+      expect(meaningText(), 'Katsuya dạng');
+
+      await tester.tap(find.text('Thêm từ'));
+      await tester.pumpAndSettle();
+
+      expect(mockSyncController.lastStagedEntry, isNotNull);
+      expect(mockSyncController.lastStagedEntry!.source, 'カツヤ様');
+      expect(mockSyncController.lastStagedEntry!.target, 'Katsuya dạng');
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
+
+  testWidgets(
+    'Dialog UserDict: cụm chưa có tự ghép nghĩa từ VietPhrase sẵn có và lấy biến thể đầu tiên',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final mockData = _createMock(
+        vietPhraseEntries: const {
+          'カツヤ': '(n)/Katsuya/Thắng Dã',
+          '様': 'dạng/ngài',
+        },
+        chinesePhienAmEntries: const {'様': 'dạng'},
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          dictionariesProvider.overrideWith(
+            () => MockDictionariesNotifier(mockData),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(currentModeProvider.notifier).state =
+          TranslationMode.japanese;
+      await container.read(dictionariesProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showEntryEditDialog(
+                    context,
+                    WidgetRefContext(context, container),
+                    word: 'カツヤ様',
+                    toNames: false,
+                    title: 'Thêm vào UserDict',
+                  ),
+                  child: const Text('Open Dialog'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Dialog'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Thêm vào UserDict'), findsOneWidget);
+      final meaningField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Nghĩa'),
+      );
+      expect(meaningField.controller!.text, 'Katsuya dạng');
+
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
+
+  testWidgets(
+    'Dialog Names: từ chưa có KHÔNG tự ghép nghĩa từ VietPhrase',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final mockData = _createMock(
+        vietPhraseEntries: const {
+          'カツヤ': '(n)/Katsuya/Thắng Dã',
+          '様': 'dạng/ngài',
+        },
+        chinesePhienAmEntries: const {'様': 'dạng'},
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          dictionariesProvider.overrideWith(
+            () => MockDictionariesNotifier(mockData),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(currentModeProvider.notifier).state =
+          TranslationMode.japanese;
+      await container.read(dictionariesProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showEntryEditDialog(
+                    context,
+                    WidgetRefContext(context, container),
+                    word: 'カツヤ様',
+                    toNames: true,
+                    title: 'Thêm vào Names',
+                  ),
+                  child: const Text('Open Dialog'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Dialog'));
+      await tester.pumpAndSettle();
+
+      final meaningField = tester.widget<TextField>(
+        find.widgetWithText(TextField, 'Nghĩa'),
+      );
+      expect(meaningField.controller!.text, '');
+
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
 }
 
 class WidgetRefContext implements WidgetRef {

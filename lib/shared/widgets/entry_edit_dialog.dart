@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/dictionary/application/dictionaries_provider.dart';
+import '../../features/dictionary/data/dictionary_repository.dart';
 import '../../features/dictionary/data/user_dict_service.dart';
 import '../../features/dictionary/domain/entry_impact.dart';
 import '../../features/dictionary_search/domain/dictionary_search.dart';
@@ -39,6 +40,8 @@ Future<void> showEntryEditDialog(
   String? initialMeaning,
 }) async {
   final dicts = ref.read(dictionariesProvider).valueOrNull;
+  final mode = ref.read(currentModeProvider);
+  final settings = ref.read(settingsProvider);
   String normKey(String key) => lookupKeyOf(ref, key);
   bool targetDictHasEntry(String key) {
     if (dicts == null) return false;
@@ -60,17 +63,20 @@ Future<void> showEntryEditDialog(
   String? dictMeaningOf(String key) {
     if (dicts == null) return null;
     final k = normKey(key);
-    return dicts.userDict.entries[k] ??
+    final exact =
+        dicts.userDict.entries[k] ??
         dicts.userDict.entries[key] ??
         dicts.names.entries[k] ??
         dicts.names.entries[key] ??
         dicts.vietPhrase.entries[k] ??
         dicts.vietPhrase.entries[key];
+    if (exact != null && exact.trim().isNotEmpty) return exact;
+    if (toNames) return exact;
+    return _composeDefaultMeaning(dicts, key, k, mode, settings);
   }
   final existing = initialMeaning ?? dictMeaningOf(word);
 
   final holder = _EntryFieldControllers();
-  final mode = ref.read(currentModeProvider);
   final translation = ref.read(translationControllerProvider);
   final impactSource = translation.tokens.isEmpty
       ? translation.sourceText
@@ -97,7 +103,6 @@ Future<void> showEntryEditDialog(
         : (dicts.userDict.entries[k] ?? dicts.userDict.entries[key]);
   }
 
-  final settings = ref.read(settingsProvider);
   final glossaryDir = settings.glossaryDir;
   final glossaryLang = GlossaryService.langFor(mode);
   final glossaryService = ref.read(glossaryServiceProvider);
@@ -395,6 +400,8 @@ Future<void> showSharedEntryEditDialog(
   final isVietPhrase = kind == SharedDictionaryKind.vietPhrase;
   final dictionaryName = isVietPhrase ? 'VietPhrase' : 'Lạc Việt';
   final dicts = ref.read(dictionariesProvider).valueOrNull;
+  final mode = ref.read(currentModeProvider);
+  final settings = ref.read(settingsProvider);
   String normKey(String key) => lookupKeyOf(ref, key);
   bool dictHasEntry(String key) {
     if (dicts == null) return false;
@@ -419,8 +426,7 @@ Future<void> showSharedEntryEditDialog(
     if (isVietPhrase) {
       final vp = dicts.vietPhrase.entries[k] ?? dicts.vietPhrase.entries[key];
       if (vp != null && vp.trim().isNotEmpty) return vp;
-      return (hanVietReadingOf(dicts, k) ?? hanVietReadingOf(dicts, key))
-          ?.toLowerCase();
+      return _composeDefaultMeaning(dicts, key, k, mode, settings);
     }
     final lacViet = dicts.lacViet.entries[k] ?? dicts.lacViet.entries[key];
     if (lacViet != null && lacViet.trim().isNotEmpty) return lacViet;
@@ -433,7 +439,6 @@ Future<void> showSharedEntryEditDialog(
 
   final existing = sharedMeaningOf(word);
   final holder = _EntryFieldControllers();
-  final mode = ref.read(currentModeProvider);
   final translation = ref.read(translationControllerProvider);
   final sourceText = translation.tokens.isEmpty
       ? translation.sourceText
@@ -441,7 +446,6 @@ Future<void> showSharedEntryEditDialog(
   final baseLayerId = isVietPhrase ? 'vietPhrase' : 'lacViet';
   final sharedLayerId = isVietPhrase ? 'sharedVietPhrase' : 'sharedLacViet';
 
-  final settings = ref.read(settingsProvider);
   final glossaryDir = settings.glossaryDir;
   final glossaryLang = GlossaryService.langFor(mode);
   final glossaryService = ref.read(glossaryServiceProvider);
@@ -2545,6 +2549,35 @@ class _ImpactNotice extends StatelessWidget {
       ],
     ),
   );
+}
+
+String? _composeDefaultMeaning(
+  LoadedDictionaries dicts,
+  String key,
+  String normalizedKey,
+  TranslationMode mode,
+  AppSettings settings,
+) {
+  return composeVietPhraseMeaning(
+        dicts,
+        normalizedKey,
+        mode: mode,
+        algorithm: settings.translationAlgorithm,
+        prioritizeNames: settings.prioritizeNames,
+        personRuleScope: settings.personRuleScope,
+        normalizeHalfwidthKana: settings.normalizeHalfwidthKana,
+      ) ??
+      (normalizedKey == key
+          ? null
+          : composeVietPhraseMeaning(
+              dicts,
+              key,
+              mode: mode,
+              algorithm: settings.translationAlgorithm,
+              prioritizeNames: settings.prioritizeNames,
+              personRuleScope: settings.personRuleScope,
+              normalizeHalfwidthKana: settings.normalizeHalfwidthKana,
+            ));
 }
 
 String? _layerValue(

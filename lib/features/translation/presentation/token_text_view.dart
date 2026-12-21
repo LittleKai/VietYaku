@@ -9,6 +9,7 @@ import '../../../shared/widgets/entry_edit_dialog.dart';
 import '../../../shared/widgets/icon_context_menu.dart';
 import '../../ai_translation/application/ai_settings_controller.dart';
 import '../../ai_translation/presentation/ai_lookup_dialog.dart';
+import '../../clipboard/application/clipboard_reader_controller.dart';
 import '../../dictionary/application/dictionaries_provider.dart';
 import '../../dictionary/domain/dict_type.dart';
 import '../../dictionary_sync/application/dictionary_sync_controller.dart';
@@ -212,6 +213,7 @@ class TokenTextView extends ConsumerStatefulWidget {
     for (final token in tokens) {
       if (token.kind == TokenKind.passthrough && token.source.contains('\n')) {
         final parts = token.source.split('\n');
+        var partOffset = token.sourceStart;
         for (var i = 0; i < parts.length; i++) {
           if (i > 0) paragraphs.add([]);
           final text = parts[i].replaceAll('\r', '');
@@ -219,11 +221,12 @@ class TokenTextView extends ConsumerStatefulWidget {
             paragraphs.last.add(
               Token(
                 source: text,
-                sourceStart: token.sourceStart,
+                sourceStart: partOffset,
                 kind: TokenKind.passthrough,
               ),
             );
           }
+          partOffset += parts[i].length + 1;
         }
       } else {
         paragraphs.last.add(token);
@@ -403,6 +406,14 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
 
   /// Đã cấu hình key AI chưa — tính trong `build`, dùng trong context menu.
   bool _aiHasKey = false;
+
+  /// Cache layout/span chưa chọn để click token không dựng lại toàn bộ tài liệu.
+  Object? _layoutCacheKey;
+  List<InlineSpan> _baseSpans = const [];
+  List<({int spanIndex, Token token, String text, TextStyle baseStyle})>
+  _spanMeta = const [];
+  List<(int, int, Token)> _cachedRanges = const [];
+  List<Token> _cachedAllTokens = const [];
 
   TextStyle _styleFor(
     Token token,
@@ -770,10 +781,7 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
     final value = editableTextState.textEditingValue;
     final sel = value.selection;
 
-    // Bỏ "Select All" khỏi menu mặc định (giữ Copy…).
-    final items = editableTextState.contextMenuButtonItems
-        .where((item) => item.type != ContextMenuButtonType.selectAll)
-        .toList();
+    final items = editableTextState.contextMenuButtonItems;
 
     if (!sel.isValid || sel.isCollapsed) {
       if (widget.paneId != PaneId.vietPhrase) {
@@ -1010,8 +1018,37 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       }
     }
 
-    // Tô đen → chỉ hiện các mục Thêm/Sửa + Tra online (+ mục admin nếu
-    // đăng nhập).
+    // Đặt Sao chép (và Chọn tất cả nếu chưa chọn hết) lên đầu menu.
+    final selectedText = sel.textInside(value.text);
+    final isAllSelected = sel.start == 0 && sel.end == value.text.length;
+    custom.insert(
+      0,
+      IconContextMenuItem(
+        icon: Icons.copy,
+        iconColor: scheme.primary,
+        label: 'Sao chép',
+        onPressed: () {
+          editableTextState.hideToolbar();
+          writeAppClipboard(ref, selectedText);
+        },
+      ),
+    );
+    if (!isAllSelected) {
+      custom.insert(
+        1,
+        IconContextMenuItem(
+          icon: Icons.select_all,
+          iconColor: scheme.primary,
+          label: 'Chọn tất cả',
+          onPressed: () {
+            editableTextState.selectAll(SelectionChangedCause.toolbar);
+          },
+        ),
+      );
+    }
+
+    // Tô đen → hiện Sao chép / Chọn tất cả + các mục Thêm/Sửa + Tra online
+    // (+ mục admin nếu đăng nhập).
     return IconContextMenu(
       anchors: editableTextState.contextMenuAnchors,
       items: custom,
@@ -1072,7 +1109,6 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
     final multiMeaningMode = ref.watch(
       settingsProvider.select((s) => s.multiMeaningDisplayMode),
     );
-    final paras = TokenTextView.paragraphs(widget.tokens);
     // Đánh dấu cụm từ điển phụ (chỉ ô VietPhrase): sát khoảng cách / in nghiêng.
     // Chỉ theo Lạc Việt — xem `vietPhrasePaneSecondaryPhrasesProvider`.
     final secondaryDisplay = widget.paneId == PaneId.vietPhrase
@@ -1081,6 +1117,133 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
     final secondaryPhrases = secondaryDisplay == SecondaryPhraseDisplay.off
         ? const <SecondaryPhrase>[]
         : ref.watch(vietPhrasePaneSecondaryPhrasesProvider);
+
+    final cacheKey = (
+      widget.tokens,
+      widget.textOf,
+      widget.paneId,
+      widget.multiMeaning,
+      keepQuotes,
+      multiMeaningMode,
+      secondaryDisplay,
+      secondaryPhrases,
+      paneStyle,
+      scheme,
+      sem,
+      katakanaColor,
+    );
+    if (_layoutCacheKey != cacheKey) {
+      final paras = TokenTextView.paragraphs(widget.tokens);
+      final baseSpans = <InlineSpan>[];
+      final spanMeta =
+          <({int spanIndex, Token token, String text, TextStyle baseStyle})>[];
+      // Range hiển thị (offset trong text toàn bộ) → token, để map caret.
+      final ranges = <(int, int, Token)>[];
+      final allTokens = <Token>[];
+      var offset = 0;
+
+      for (var pIdx = 0; pIdx < paras.length; pIdx++) {
+        if (pIdx > 0) {
+          baseSpans.add(const TextSpan(text: '\n'));
+          offset += 1;
+        }
+        allTokens.addAll(paras[pIdx]);
+        final pieces = TokenTextView._pieces(
+          paras[pIdx],
+          widget.textOf,
+          keepSpecialQuotes: keepQuotes,
+        );
+        for (var i = 0; i < pieces.length; i++) {
+          final token = pieces[i].token;
+          final text = pieces[i].text;
+          final phrase = _secondaryPhraseAt(secondaryPhrases, token);
+          var style = _styleFor(token, scheme, sem, null, katakanaColor);
+          if (secondaryDisplay == SecondaryPhraseDisplay.italic &&
+              phrase != null) {
+            style = style.copyWith(fontStyle: FontStyle.italic);
+          }
+
+          final tokenSpan = _buildTokenSpan(
+            token: token,
+            text: text,
+            baseStyle: style,
+            scheme: scheme,
+            sem: sem,
+            isSelected: false,
+            multiMeaningMode: multiMeaningMode,
+          );
+          spanMeta.add((
+            spanIndex: baseSpans.length,
+            token: token,
+            text: text,
+            baseStyle: style,
+          ));
+          baseSpans.add(tokenSpan);
+          // Độ dài PHẢI đo trên text thật sự render: _buildTokenSpan có thể
+          // dựng lại nội dung từ rawValue (nhãn từ loại, ①, ‖, dấu /) nên
+          // dài ngắn khác `text`. Dùng `text.length` sẽ làm caret lệch dần
+          // theo từng cụm, càng về cuối đoạn càng lệch nhiều.
+          final renderedLength = tokenSpan
+              .toPlainText(includeSemanticsLabels: false)
+              .length;
+          if (token.kind != TokenKind.passthrough ||
+              hasWordChar(token.source)) {
+            ranges.add((offset, offset + renderedLength, token));
+          }
+          offset += renderedLength;
+          if (i + 1 < pieces.length &&
+              TokenTextView._needSpaceBetween(text, pieces[i + 1].text)) {
+            // Sát khoảng cách: bỏ space giữa hai mảnh cùng một cụm phụ.
+            final tightSame =
+                secondaryDisplay == SecondaryPhraseDisplay.tight &&
+                phrase != null &&
+                identical(
+                  phrase,
+                  _secondaryPhraseAt(secondaryPhrases, pieces[i + 1].token),
+                );
+            if (!tightSame) {
+              baseSpans.add(const TextSpan(text: ' '));
+              offset += 1;
+            }
+          }
+        }
+      }
+      _layoutCacheKey = cacheKey;
+      _baseSpans = baseSpans;
+      _spanMeta = spanMeta;
+      _cachedRanges = ranges;
+      _cachedAllTokens = allTokens;
+    }
+
+    final spans = selection == null
+        ? _baseSpans
+        : List<InlineSpan>.of(_baseSpans);
+    if (selection != null) {
+      final selectedStyle = TextStyle(
+        color: sem.highlight,
+        fontWeight: FontWeight.bold,
+      );
+      for (final meta in _spanMeta) {
+        final token = meta.token;
+        if (token.kind != TokenKind.passthrough &&
+            token.sourceStart < selection.end &&
+            selection.start < token.sourceStart + token.source.length) {
+          spans[meta.spanIndex] = _buildTokenSpan(
+            token: token,
+            text: meta.text,
+            baseStyle: meta.baseStyle.fontStyle == FontStyle.italic
+                ? selectedStyle.copyWith(fontStyle: FontStyle.italic)
+                : selectedStyle,
+            scheme: scheme,
+            sem: sem,
+            isSelected: true,
+            multiMeaningMode: multiMeaningMode,
+          );
+        }
+      }
+    }
+    final ranges = _cachedRanges;
+    final allTokens = _cachedAllTokens;
 
     return Listener(
       // Ghi vị trí chuột phải TRƯỚC khi framework mở toolbar — _contextMenu
@@ -1103,98 +1266,29 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       onPointerCancel: (_) {
         _ignoreCollapsedSelection = false;
       },
-      child: ListView.builder(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(12),
-        itemCount: paras.length,
-        itemBuilder: (context, index) {
-          final pieces = TokenTextView._pieces(
-            paras[index],
-            widget.textOf,
-            keepSpecialQuotes: keepQuotes,
-          );
-          final spans = <InlineSpan>[];
-          // Range hiển thị (offset trong text của đoạn) → token, để map caret.
-          final ranges = <(int, int, Token)>[];
-          var offset = 0;
-          for (var i = 0; i < pieces.length; i++) {
-            final token = pieces[i].token;
-            final text = pieces[i].text;
-            final phrase = _secondaryPhraseAt(secondaryPhrases, token);
-            var style = _styleFor(token, scheme, sem, selection, katakanaColor);
-            if (secondaryDisplay == SecondaryPhraseDisplay.italic &&
-                phrase != null) {
-              style = style.copyWith(fontStyle: FontStyle.italic);
+        child: SelectableText.rich(
+          TextSpan(style: paneStyle, children: spans),
+          onSelectionChanged: (textSelection, cause) {
+            // Bôi đen (không collapsed) hoặc kéo chọn → không đổi cụm đang chọn.
+            if (!textSelection.isValid ||
+                !textSelection.isCollapsed ||
+                _ignoreCollapsedSelection ||
+                cause == SelectionChangedCause.drag) {
+              return;
             }
-            final isTokenSelected =
-                selection != null &&
-                token.kind != TokenKind.passthrough &&
-                token.sourceStart < selection.end &&
-                selection.start < token.sourceStart + token.source.length;
-
-            final tokenSpan = _buildTokenSpan(
-              token: token,
-              text: text,
-              baseStyle: style,
-              scheme: scheme,
-              sem: sem,
-              isSelected: isTokenSelected,
-              multiMeaningMode: multiMeaningMode,
-            );
-            spans.add(tokenSpan);
-            // Độ dài PHẢI đo trên text thật sự render: _buildTokenSpan có thể
-            // dựng lại nội dung từ rawValue (nhãn từ loại, ①, ‖, dấu /) nên
-            // dài ngắn khác `text`. Dùng `text.length` sẽ làm caret lệch dần
-            // theo từng cụm, càng về cuối đoạn càng lệch nhiều.
-            final renderedLength = tokenSpan
-                .toPlainText(includeSemanticsLabels: false)
-                .length;
-            if (token.kind != TokenKind.passthrough ||
-                hasWordChar(token.source)) {
-              ranges.add((offset, offset + renderedLength, token));
-            }
-            offset += renderedLength;
-            if (i + 1 < pieces.length &&
-                TokenTextView._needSpaceBetween(text, pieces[i + 1].text)) {
-              // Sát khoảng cách: bỏ space giữa hai mảnh cùng một cụm phụ.
-              final tightSame =
-                  secondaryDisplay == SecondaryPhraseDisplay.tight &&
-                  phrase != null &&
-                  identical(
-                    phrase,
-                    _secondaryPhraseAt(secondaryPhrases, pieces[i + 1].token),
-                  );
-              if (!tightSame) {
-                spans.add(const TextSpan(text: ' '));
-                offset += 1;
+            final caret = textSelection.baseOffset;
+            for (final (start, end, token) in ranges) {
+              if (caret >= start && caret < end) {
+                ref.read(tokenSelectionProvider.notifier).selectToken(token);
+                return;
               }
             }
-          }
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: SelectableText.rich(
-              TextSpan(style: paneStyle, children: spans),
-              onSelectionChanged: (textSelection, cause) {
-                // Bôi đen (không collapsed) → không đổi cụm đang chọn.
-                if (!textSelection.isValid || !textSelection.isCollapsed) {
-                  return;
-                }
-                // Chuột phải chỉ chèn nghĩa/mở menu, không active cụm.
-                if (_ignoreCollapsedSelection) return;
-                final caret = textSelection.baseOffset;
-                for (final (start, end, token) in ranges) {
-                  if (caret >= start && caret < end) {
-                    ref
-                        .read(tokenSelectionProvider.notifier)
-                        .selectToken(token);
-                    return;
-                  }
-                }
-              },
-              contextMenuBuilder: (context, editableTextState) =>
-                  _contextMenu(editableTextState, ranges, paras[index]),
-            ),
-          );
-        },
+          },
+          contextMenuBuilder: (context, editableTextState) =>
+              _contextMenu(editableTextState, ranges, allTokens),
+        ),
       ),
     );
   }

@@ -53,6 +53,8 @@ class _MutableDicts extends DictionariesNotifier {
 }
 
 LoadedDictionaries _dicts({
+  Map<String, String> userDict = const {},
+  Map<String, String> names = const {},
   Map<String, String> vietPhrase = const {},
   Map<String, String> aiDict = const {},
   Map<String, String> aiEntries = const {},
@@ -60,8 +62,8 @@ LoadedDictionaries _dicts({
 }) {
   PhraseDictionary d(DictType t, Map<String, String> e) => PhraseDictionary(t, e);
   return LoadedDictionaries(
-    userDict: d(DictType.userDict, const {}),
-    names: d(DictType.names, const {}),
+    userDict: d(DictType.userDict, userDict),
+    names: d(DictType.names, names),
     vietPhrase: d(DictType.vietPhrase, vietPhrase),
     lacViet: d(DictType.lacViet, const {}),
     chinesePhienAm: d(DictType.chinesePhienAm, chinesePhienAm),
@@ -377,5 +379,145 @@ void main() {
     final dicts = _dicts(chinesePhienAm: const {'万': 'vạn'});
     expect(hanVietReadingOf(dicts, '10万')?.toLowerCase(), '10 vạn');
     expect(hanVietReadingOf(dicts, '10'), isNull);
+  });
+
+  group('composeVietPhraseMeaning', () {
+    test('ghép từ VietPhrase sẵn có + Hán Việt: カツヤ様 → Katsuya dạng', () {
+      final dicts = _dicts(
+        vietPhrase: const {'カツヤ': 'Katsuya'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(composeVietPhraseMeaning(dicts, 'カツヤ様'), 'Katsuya dạng');
+    });
+
+    test('nhiều biến thể + từ loại + đa tầng → lấy biến thể đầu tiên', () {
+      final dicts = _dicts(
+        vietPhrase: const {
+          'カツヤ': '(n)/Katsuya/Thắng Dã/(2)/Katsuya-kun',
+          '様': '(n)/dạng/kiểu/(2)/ngài',
+        },
+      );
+      expect(composeVietPhraseMeaning(dicts, 'カツヤ様'), 'Katsuya dạng');
+    });
+
+    test('ghép từ Names hoặc UserDict + Hán Việt fallback', () {
+      final dictsFromNames = _dicts(
+        names: const {'カツヤ': 'Katsuya/Thắng Dã'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(
+        composeVietPhraseMeaning(dictsFromNames, 'カツヤ様'),
+        'Katsuya dạng',
+      );
+
+      final dictsFromUserDict = _dicts(
+        userDict: const {'カツヤ': 'Katsuya/Thắng Dã'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(
+        composeVietPhraseMeaning(dictsFromUserDict, 'カツヤ様'),
+        'Katsuya dạng',
+      );
+    });
+
+    test('thuần Hán Việt fallback viết thường: 再入荷 → tái nhập hà', () {
+      final dicts = _dicts(
+        chinesePhienAm: const {'再': 'Tái', '入': 'Nhập', '荷': 'Hà'},
+      );
+      expect(composeVietPhraseMeaning(dicts, '再入荷'), 'tái nhập hà');
+    });
+
+    test('giữ chữ số kèm CJK khi có hit, thuần số trả null', () {
+      final dicts = _dicts(chinesePhienAm: const {'万': 'Vạn'});
+      expect(composeVietPhraseMeaning(dicts, '10万'), '10 vạn');
+      expect(composeVietPhraseMeaning(dicts, '10'), isNull);
+    });
+
+    test('chỉ có ký tự chưa dịch được → null', () {
+      final dicts = _dicts(
+        vietPhrase: const {'カツヤ': 'Katsuya'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(composeVietPhraseMeaning(dicts, '宫'), isNull);
+      expect(composeVietPhraseMeaning(dicts, 'あいう'), isNull);
+    });
+
+    test('matched kèm kana chưa dịch được → giữ phần dịch được', () {
+      final dicts = _dicts(vietPhrase: const {'カツヤ': 'Katsuya'});
+      expect(composeVietPhraseMeaning(dicts, 'カツヤさん'), 'Katsuya');
+    });
+
+    test('trợ từ có nghĩa rỗng được bỏ qua: カツヤの剣 → Katsuya kiếm', () {
+      final dicts = _dicts(
+        vietPhrase: const {'カツヤ': 'Katsuya', 'の': ''},
+        chinesePhienAm: const {'剣': 'Kiếm'},
+      );
+      expect(composeVietPhraseMeaning(dicts, 'カツヤの剣'), 'Katsuya kiếm');
+    });
+
+    test('chuẩn hóa halfwidth katakana ở mode Nhật: ｶﾂﾔ様 → Katsuya dạng', () {
+      final dicts = _dicts(
+        vietPhrase: const {'カツヤ': 'Katsuya'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(
+        composeVietPhraseMeaning(
+          dicts,
+          'ｶﾂﾔ様',
+          mode: TranslationMode.japanese,
+        ),
+        'Katsuya dạng',
+      );
+    });
+
+    test('tắt normalizeHalfwidthKana không chuyển ｶﾂﾔ', () {
+      final dicts = _dicts(
+        vietPhrase: const {'カツヤ': 'Katsuya'},
+        chinesePhienAm: const {'様': 'dạng'},
+      );
+      expect(
+        composeVietPhraseMeaning(
+          dicts,
+          'ｶﾂﾔ様',
+          mode: TranslationMode.japanese,
+          normalizeHalfwidthKana: false,
+        ),
+        'dạng',
+      );
+    });
+
+    test('mode Trung, chuỗi rỗng/khoảng trắng, prioritizeNames và aiEntries', () {
+      final dicts = _dicts(
+        names: const {'田中': 'Điền Trung'},
+        vietPhrase: const {'田中様': 'ông Tanaka'},
+        chinesePhienAm: const {'様': 'dạng'},
+        aiEntries: const {'未来': 'tương lai'},
+      );
+      expect(composeVietPhraseMeaning(dicts, ''), isNull);
+      expect(composeVietPhraseMeaning(dicts, '   '), isNull);
+      // Names ngắn hơn nhưng ưu tiên Names khi prioritizeNames=true.
+      expect(
+        composeVietPhraseMeaning(
+          dicts,
+          '田中様',
+          mode: TranslationMode.chinese,
+          prioritizeNames: true,
+        ),
+        'Điền Trung dạng',
+      );
+      expect(
+        composeVietPhraseMeaning(
+          dicts,
+          '田中様',
+          mode: TranslationMode.chinese,
+          prioritizeNames: false,
+        ),
+        'ông Tanaka',
+      );
+      expect(
+        composeVietPhraseMeaning(dicts, '未来', mode: TranslationMode.chinese),
+        'tương lai',
+      );
+    });
   });
 }
