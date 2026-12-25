@@ -414,6 +414,8 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
   _spanMeta = const [];
   List<(int, int, Token)> _cachedRanges = const [];
   List<Token> _cachedAllTokens = const [];
+  String _cachedPlainText = '';
+  TextSelection _lastTextSelection = const TextSelection.collapsed(offset: -1);
 
   TextStyle _styleFor(
     Token token,
@@ -993,6 +995,38 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       );
     }
 
+    // Cảm ứng không có phím tắt Ctrl+C / Ctrl+A nên giữ Sao chép (+ Chọn
+    // tất cả khi chưa chọn hết) trong menu chọn text; desktop ẩn cho gọn.
+    if (PlatformFeatures.touchPrimary) {
+      final selectedText = sel.textInside(value.text);
+      final isAllSelected = sel.start == 0 && sel.end == value.text.length;
+      custom.insert(
+        0,
+        IconContextMenuItem(
+          icon: Icons.copy,
+          iconColor: scheme.primary,
+          label: 'Sao chép',
+          onPressed: () {
+            editableTextState.hideToolbar();
+            writeAppClipboard(ref, selectedText);
+          },
+        ),
+      );
+      if (!isAllSelected) {
+        custom.insert(
+          1,
+          IconContextMenuItem(
+            icon: Icons.select_all,
+            iconColor: scheme.primary,
+            label: 'Chọn tất cả',
+            onPressed: () {
+              editableTextState.selectAll(SelectionChangedCause.toolbar);
+            },
+          ),
+        );
+      }
+    }
+
     // Cảm ứng không có chuột phải, nên lối "chèn nghĩa vào ô Bản dịch" (bản
     // desktop là chuột phải khi KHÔNG tô đen) phải đi qua chính thanh công cụ
     // chọn text. Nghĩa lấy đúng chỗ bắt đầu vùng chọn, hệt bản chuột phải.
@@ -1018,37 +1052,9 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       }
     }
 
-    // Đặt Sao chép (và Chọn tất cả nếu chưa chọn hết) lên đầu menu.
-    final selectedText = sel.textInside(value.text);
-    final isAllSelected = sel.start == 0 && sel.end == value.text.length;
-    custom.insert(
-      0,
-      IconContextMenuItem(
-        icon: Icons.copy,
-        iconColor: scheme.primary,
-        label: 'Sao chép',
-        onPressed: () {
-          editableTextState.hideToolbar();
-          writeAppClipboard(ref, selectedText);
-        },
-      ),
-    );
-    if (!isAllSelected) {
-      custom.insert(
-        1,
-        IconContextMenuItem(
-          icon: Icons.select_all,
-          iconColor: scheme.primary,
-          label: 'Chọn tất cả',
-          onPressed: () {
-            editableTextState.selectAll(SelectionChangedCause.toolbar);
-          },
-        ),
-      );
-    }
-
-    // Tô đen → hiện Sao chép / Chọn tất cả + các mục Thêm/Sửa + Tra online
-    // (+ mục admin nếu đăng nhập).
+    // Tô đen → desktop chỉ hiện Thêm/Sửa + Tra online (+ Tra AI nếu có key,
+    // + mục admin nếu đăng nhập); cảm ứng giữ thêm Chèn vào Bản dịch (ô
+    // VietPhrase), Sao chép và Chọn tất cả.
     return IconContextMenu(
       anchors: editableTextState.contextMenuAnchors,
       items: custom,
@@ -1213,6 +1219,10 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       _spanMeta = spanMeta;
       _cachedRanges = ranges;
       _cachedAllTokens = allTokens;
+      _cachedPlainText = TextSpan(
+        children: baseSpans,
+      ).toPlainText(includeSemanticsLabels: false);
+      _lastTextSelection = const TextSelection.collapsed(offset: -1);
     }
 
     final spans = selection == null
@@ -1268,26 +1278,62 @@ class _TokenTextViewState extends ConsumerState<TokenTextView> {
       },
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(12),
-        child: SelectableText.rich(
-          TextSpan(style: paneStyle, children: spans),
-          onSelectionChanged: (textSelection, cause) {
-            // Bôi đen (không collapsed) hoặc kéo chọn → không đổi cụm đang chọn.
-            if (!textSelection.isValid ||
-                !textSelection.isCollapsed ||
-                _ignoreCollapsedSelection ||
-                cause == SelectionChangedCause.drag) {
-              return;
-            }
-            final caret = textSelection.baseOffset;
-            for (final (start, end, token) in ranges) {
-              if (caret >= start && caret < end) {
-                ref.read(tokenSelectionProvider.notifier).selectToken(token);
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
+              onInvoke: (intent) {
+                if (intent.collapseSelection) return null;
+                final editable = FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<EditableTextState>();
+                final String selectedText;
+                if (editable != null) {
+                  final val = editable.textEditingValue;
+                  if (!val.selection.isValid || val.selection.isCollapsed) {
+                    return null;
+                  }
+                  selectedText = val.selection.textInside(val.text);
+                  if (intent.cause == SelectionChangedCause.toolbar) {
+                    editable.hideToolbar();
+                  }
+                } else {
+                  final sel = _lastTextSelection;
+                  if (!sel.isValid ||
+                      sel.isCollapsed ||
+                      sel.start < 0 ||
+                      sel.end > _cachedPlainText.length) {
+                    return null;
+                  }
+                  selectedText = sel.textInside(_cachedPlainText);
+                }
+                if (selectedText.isNotEmpty) {
+                  writeAppClipboard(ref, selectedText);
+                }
+                return null;
+              },
+            ),
+          },
+          child: SelectableText.rich(
+            TextSpan(style: paneStyle, children: spans),
+            onSelectionChanged: (textSelection, cause) {
+              _lastTextSelection = textSelection;
+              // Bôi đen (không collapsed) hoặc kéo chọn → không đổi cụm đang chọn.
+              if (!textSelection.isValid ||
+                  !textSelection.isCollapsed ||
+                  _ignoreCollapsedSelection ||
+                  cause == SelectionChangedCause.drag) {
                 return;
               }
-            }
-          },
-          contextMenuBuilder: (context, editableTextState) =>
-              _contextMenu(editableTextState, ranges, allTokens),
+              final caret = textSelection.baseOffset;
+              for (final (start, end, token) in ranges) {
+                if (caret >= start && caret < end) {
+                  ref.read(tokenSelectionProvider.notifier).selectToken(token);
+                  return;
+                }
+              }
+            },
+            contextMenuBuilder: (context, editableTextState) =>
+                _contextMenu(editableTextState, ranges, allTokens),
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vietyaku/core/platform_features.dart';
+import 'package:vietyaku/features/clipboard/application/clipboard_reader_controller.dart';
 import 'package:vietyaku/features/settings/settings_provider.dart';
 import 'package:vietyaku/features/translation/application/token_selection.dart';
 import 'package:vietyaku/features/translation/application/translation_controller.dart';
@@ -61,6 +62,16 @@ class _StubTranslationController extends TranslationController {
   TranslationState build() => _initial;
 }
 
+class _SpyClipboardController extends ClipboardReaderController {
+  final written = <String>[];
+
+  @override
+  Future<void> writeClipboard(String text) async {
+    written.add(text);
+    await super.writeClipboard(text);
+  }
+}
+
 String _singleMeaningTextOf(Token t) => t.displayWithPartOfSpeech;
 String _multiMeaningTextOf(Token t) => t.displayAllWith();
 
@@ -70,11 +81,15 @@ Future<ProviderContainer> _pump(
   required String Function(Token) textOf,
   required bool multiMeaning,
   TargetPlatform? platform,
+  List<Override> extraOverrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(
-    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      ...extraOverrides,
+    ],
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
@@ -274,11 +289,10 @@ void main() {
     });
 
     testWidgets(
-      'context menu khi bôi đen có Sao chép và Chọn tất cả (ẩn khi đã chọn hết)',
+      'context menu khi bôi đen không có Sao chép và Chọn tất cả',
       (tester) async {
         PlatformFeatures.debugIsMobileOverride = false;
         addTearDown(() => PlatformFeatures.debugIsMobileOverride = null);
-        final copied = _mockClipboard(tester);
         await _pump(
           tester,
           tokens: _multiLineTokens,
@@ -305,17 +319,52 @@ void main() {
         editable.toggleToolbar();
         await tester.pumpAndSettle();
 
+        expect(find.text('Thêm vào UserDict'), findsOneWidget);
+        expect(find.text('Sao chép'), findsNothing);
+        expect(find.text('Chọn tất cả'), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      'cảm ứng: context menu khi bôi đen vẫn có Sao chép và Chọn tất cả (ẩn khi đã chọn hết)',
+      (tester) async {
+        PlatformFeatures.debugIsMobileOverride = true;
+        addTearDown(() => PlatformFeatures.debugIsMobileOverride = null);
+        final copied = _mockClipboard(tester);
+        await _pump(
+          tester,
+          tokens: _multiLineTokens,
+          textOf: _singleMeaningTextOf,
+          multiMeaning: false,
+          platform: TargetPlatform.android,
+        );
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        editable.widget.focusNode.requestFocus();
+        await tester.pump();
+        final fullText = editable.textEditingValue.text;
+        final partialEnd = fullText.indexOf('.\nNúi');
+        editable.userUpdateTextEditingValue(
+          editable.textEditingValue.copyWith(
+            selection: TextSelection(baseOffset: 0, extentOffset: partialEnd),
+          ),
+          SelectionChangedCause.drag,
+        );
+        editable.toggleToolbar();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Chèn vào Bản dịch'), findsOneWidget);
         expect(find.text('Sao chép'), findsOneWidget);
         expect(find.text('Chọn tất cả'), findsOneWidget);
 
-        // Bấm Chọn tất cả → mở rộng ra toàn bộ và ẩn nút Chọn tất cả.
         await tester.tap(find.text('Chọn tất cả'));
         await tester.pumpAndSettle();
 
         final selAllVal = editable.textEditingValue;
         expect(selAllVal.selection.start, 0);
         expect(selAllVal.selection.end, selAllVal.text.length);
-        // Trên Windows, selectAll(toolbar) đóng toolbar → mở lại kiểm tra.
         if (find.text('Sao chép').evaluate().isEmpty) {
           editable.toggleToolbar();
           await tester.pumpAndSettle();
@@ -323,10 +372,52 @@ void main() {
         expect(find.text('Chọn tất cả'), findsNothing);
         expect(find.text('Sao chép'), findsOneWidget);
 
-        // Bấm Sao chép → copy đủ cả 3 dòng.
         await tester.tap(find.text('Sao chép'));
         await tester.pumpAndSettle();
         expect(copied, ['Hành.\nNgười.\nNúi']);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'Ctrl+C copy phần bôi đen qua writeAppClipboard để không kích hoạt lại Clipboard Reader',
+      (tester) async {
+        PlatformFeatures.debugIsMobileOverride = false;
+        addTearDown(() => PlatformFeatures.debugIsMobileOverride = null);
+        final copied = _mockClipboard(tester);
+        final spy = _SpyClipboardController();
+        await _pump(
+          tester,
+          tokens: _multiLineTokens,
+          textOf: _singleMeaningTextOf,
+          multiMeaning: false,
+          platform: TargetPlatform.windows,
+          extraOverrides: [
+            clipboardReaderControllerProvider.overrideWith(() => spy),
+          ],
+        );
+        final editable = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        editable.widget.focusNode.requestFocus();
+        await tester.pump();
+        final fullText = editable.textEditingValue.text;
+        final partialEnd = fullText.indexOf('.\nNúi');
+        editable.userUpdateTextEditingValue(
+          editable.textEditingValue.copyWith(
+            selection: TextSelection(baseOffset: 0, extentOffset: partialEnd),
+          ),
+          SelectionChangedCause.drag,
+        );
+        await tester.pump();
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+
+        expect(spy.written, ['Hành.\nNgười']);
+        expect(copied, ['Hành.\nNgười']);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
